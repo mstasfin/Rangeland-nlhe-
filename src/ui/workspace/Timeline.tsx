@@ -28,6 +28,19 @@ export function Timeline() {
     });
     app.set({ cursor: null });
   };
+  /** Back to the starting point: all actions and board cards of this line are cleared (one undo step). */
+  const resetHand = async () => {
+    const seats = Object.keys(session.startingRanges);
+    if (!(await uiConfirm(`Clear every action and board card of "${line.name}" and go back to the start of the hand (blinds posted)? Seats, stacks, profiles, hero cards and dead cards stay. Ctrl+Z (undo) brings the hand back.`, { title: 'Reset hand', ok: 'Reset hand', danger: true }))) return;
+    const ranges = seats.length > 0 && (await uiConfirm(`You also set starting ranges for ${seats.join(', ')}. Reset those to all hands too?`, { title: 'Starting ranges', ok: 'Reset ranges too', cancel: 'Keep my ranges' }));
+    app.updateSession((x) => {
+      x.lines = x.lines.map((l) => (l.id === x.activeLine ? { ...l, events: [] } : l));
+      if (ranges) x.startingRanges = {};
+      return x;
+    });
+    app.set({ cursor: null, selectedEvent: null, selClasses: [], selCombo: null, filter: null, highlight: null });
+    ws.setEquity(null);
+  };
   return (
     <div className="col">
       <div className="row">
@@ -42,6 +55,7 @@ export function Timeline() {
           {session.lines.map((l) => <option key={l.id} value={l.id}>{l.name} ({l.events.length})</option>)}
         </select>
         <button className="small" onClick={branch} title="Copy events up to the current step into a new alternative line">Branch here</button>
+        <button className="small" onClick={() => void resetHand()} disabled={events.length === 0 && Object.keys(session.startingRanges).length === 0} title="Clear all actions and board cards and go back to the start of the hand (undo with Ctrl+Z)">↺ Reset hand</button>
         <button className="small" onClick={async () => { const n = await uiPrompt('Rename line', line.name); if (n) app.updateSession((x) => { x.lines.find((l) => l.id === x.activeLine)!.name = n; return x; }); }}>Rename</button>
         {session.lines.length > 1 && <button className="small danger" onClick={async () => { if (await uiConfirm(`Delete line "${line.name}"?`, { ok: 'Delete', danger: true })) app.updateSession((x) => { x.lines = x.lines.filter((l) => l.id !== x.activeLine); x.activeLine = x.lines[0].id; return x; }); }}>Delete line</button>}
       </div>

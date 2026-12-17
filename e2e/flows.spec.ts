@@ -424,3 +424,46 @@ test('dealing a street again after stepping back replaces it instead of adding a
   await expect(page.getByText(/Duplicate card/)).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test('reset hand brings the hand back to the start, and undo restores it', async ({ page, isMobile }) => {
+  const errors = trackErrors(page);
+  await page.goto('/');
+  await nav(page, 'Dashboard');
+  await page.getByRole('button', { name: /New hand/ }).first().click();
+  await page.locator('.modal').getByRole('button', { name: /^Create/ }).click();
+  const board = page.locator('[data-mpanel~="board"]').first();
+  await board.getByRole('button', { name: /^3x/ }).click();
+  await board.getByRole('button', { name: /^Call/ }).click();
+  await board.getByRole('button', { name: 'Random flop', exact: true }).click();
+  await board.getByText('BB to act').waitFor();
+  await board.getByRole('button', { name: 'Check', exact: true }).click();
+  const tabs = page.locator('.ws-mobile-tabs');
+  if (isMobile) await tabs.getByRole('button', { name: 'Timeline' }).click();
+  await page.getByRole('button', { name: /Reset hand/ }).click();
+  await page.locator('.modal').getByRole('button', { name: 'Reset hand' }).click();
+  if (isMobile) await tabs.getByRole('button', { name: /^Board/ }).click();
+  await board.getByText('BTN (hero) to act').waitFor();
+  await expect(board.locator('.pcard.big:not(.empty)')).toHaveCount(0);
+  await expect(page.locator('select[aria-label="Betting line"]')).toContainText('(0)');
+  await page.getByRole('button', { name: /Undo/ }).click();
+  await expect(board.locator('.pcard.big:not(.empty)')).toHaveCount(3);
+  // with a starting range set, a second question offers to reset it too
+  const mtab = tabs.getByRole('button', { name: /^Matrix/ });
+  if (isMobile) await mtab.click();
+  const mp = page.locator('[data-mpanel~="matrix"]').first();
+  await mp.getByRole('button', { name: /^BB/ }).first().click();
+  await mp.getByRole('button', { name: 'Edit BB range' }).click();
+  await mp.getByRole('button', { name: 'Clear', exact: true }).click();
+  await mp.getByLabel('Range notation').fill('QQ+,AKs');
+  await mp.getByRole('button', { name: 'Set as starting range' }).click();
+  await expect(mp.getByText('starting range set')).toBeVisible();
+  if (isMobile) await tabs.getByRole('button', { name: 'Timeline' }).click();
+  await page.getByRole('button', { name: /Reset hand/ }).click();
+  await page.locator('.modal').getByRole('button', { name: 'Reset hand' }).click();
+  await expect(page.locator('.modal')).toContainText('starting ranges for BB');
+  await page.locator('.modal').getByRole('button', { name: 'Reset ranges too' }).click();
+  if (isMobile) await mtab.click();
+  await expect(mp.getByText('starting range set')).toHaveCount(0);
+  await expect(mp.locator('.stat').first()).toContainText('1326');
+  expect(errors).toEqual([]);
+});
