@@ -14,6 +14,8 @@ import { hlName, keyColor, hlColor } from '../drillColors';
 import { DRILL_PARENTS } from '../../engine/drillBuckets';
 import { strengthAll, strengthMatches } from '../../engine/strength';
 import { StrengthPanel } from './StrengthPanel';
+import { PreflopChartEditor } from './PreflopChartEditor';
+import { preflopSpot, type ChartNode } from '../../engine/preflopCharts';
 import { evId, uid } from '../../engine/factory';
 import { Tip, pct } from '../common';
 
@@ -117,6 +119,13 @@ export function MatrixPanel() {
     return { out, counts: [...counts.entries()].sort((a, b) => a[1].order - b[1].order) };
   }, [app.colorMode, hl?.join(), ws.snap.board, ws.mask, ws.weights]); // eslint-disable-line react-hooks/exhaustive-deps
   const comboColor = hlData?.out ?? subData?.out ?? null; // eslint-disable-line react-hooks/exhaustive-deps
+  // ---- preflop chart editor (opens on the viewed seat and the situation it is in now, if preflop) ----
+  const [chartAt, setChartAt] = useState<{ pos: string; node?: ChartNode; vs?: string; cls?: number } | null>(null);
+  const openChart = (cls: number | null) => {
+    let node: ChartNode | undefined, vs: string | undefined;
+    if (ws.snap.street === 'preflop') { node = preflopSpot(ws.snap.game.history, ws.pos).node; vs = 'any'; }
+    setChartAt({ pos: ws.pos, node, vs, cls: cls ?? undefined });
+  };
   // ---- range editor for the selected seat ----
   const [draft, setDraft] = useState<Float64Array | null>(null);
   const [brush, setBrush] = useState(1);
@@ -148,6 +157,7 @@ export function MatrixPanel() {
   };
   return (
     <div className="col">
+      {chartAt && <PreflopChartEditor initial={chartAt} onClose={() => setChartAt(null)} />}
       <div className="row">
         <div className="tabs" style={{ margin: 0, border: 'none' }}>
           {tracked.map((p) => {
@@ -163,6 +173,7 @@ export function MatrixPanel() {
       </div>
       <div className="row">
         {!editing && <button className="primary small" onClick={startEdit}>Edit {ws.pos} range</button>}
+        {!editing && <button className="small" onClick={() => openChart(null)} title="Mark which hands each seat raises, calls, 3-bets, squeezes… preflop">Preflop charts…{(ws.session.preflopCharts?.length ?? 0) > 0 ? ` (${ws.session.preflopCharts!.length})` : ''}</button>}
         {!editing && ws.session.startingRanges[ws.pos] && <span className="small muted">starting range set · <button className="small" onClick={() => app.updateSession((x) => { const r = { ...x.startingRanges }; delete r[ws.pos]; x.startingRanges = r; return x; })}>reset to all hands</button></span>}
         {!editing && <span className="small muted">Pick a seat tab above, then edit its range: paint/erase cells, type notation or load from the library.</span>}
       </div>
@@ -231,6 +242,7 @@ export function MatrixPanel() {
         history={ws.snaps.map((sn, k) => ({ sn, k })).filter(({ sn, k }) => k === 0 || k === ws.idx || k === ws.snaps.length - 1 || sn.changes.some((c) => c.position === ws.pos)).map(({ sn, k }) => ({ idx: k, label: k === 0 ? 'Start of hand' : sn.label, street: sn.street, weights: sn.ranges[ws.pos] }))}
         historyIdx={ws.idx}
         onJump={(k) => app.set({ cursor: k >= ws.snaps.length - 1 ? null : k })}
+        onChart={(c) => openChart(c)}
       />
       )}
       {subData ? (

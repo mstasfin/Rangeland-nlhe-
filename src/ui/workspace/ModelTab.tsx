@@ -77,7 +77,7 @@ function PreflopModel({ k }: { k: number }) {
   const parsed = tryParseRange(text);
   return (
     <div className="col">
-      <div className="row"><b>{ch.label}</b><SourceBadge source={ev.preflopNotation ? 'user' : 'illustrative'} /></div>
+      <div className="row"><b>{ch.label}</b><SourceBadge source={ev.preflopNotation || ch.fromChart ? 'user' : 'illustrative'} />{ch.fromChart && <span className="small muted">from your preflop chart</span>}</div>
       <ul className="small" style={{ paddingLeft: 18, margin: 0 }}>{ch.assumptions.map((a, i) => <li key={i}>{a}</li>)}</ul>
       <label>P(action | hand) as weighted notation (e.g. <span className="mono">AA,KK,AKs:0.5</span>; omitted hands = 0):</label>
       <textarea rows={4} value={text} onChange={(e) => setText(e.target.value)} />

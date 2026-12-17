@@ -564,3 +564,66 @@ test('Buckets colour mode paints sub-bucket colours; a bucket picked in the Buck
   await expect(legend).toHaveCount(0);
   expect(errors).toEqual([]);
 });
+
+test('preflop charts: mark hands per seat and situation, suit by suit; the hand uses them', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/');
+  await nav(page, 'Dashboard');
+  await page.getByRole('button', { name: /New hand/ }).first().click();
+  await page.locator('.modal').getByRole('button', { name: /^Create/ }).click();
+  const tabs = page.locator('.ws-mobile-tabs');
+  const mtab = tabs.getByRole('button', { name: /^Matrix/ });
+  const mobile = await mtab.isVisible();
+  const board = page.locator('[data-mpanel~="board"]').first();
+  const mp = page.locator('[data-mpanel~="matrix"]').first();
+  if (mobile) await mtab.click();
+  await mp.getByRole('button', { name: /Preflop charts/ }).click();
+  const m = page.getByTestId('preflop-charts');
+  await m.getByLabel('Chart seat').selectOption('BB');
+  await m.getByLabel('Chart situation').selectOption('vsOpen');
+  // every seat's situations are listed; BB cannot be unopened
+  await expect(m.locator('.pfc-overview tr', { hasText: /^BB/ }).locator('td').nth(1)).toHaveText('—');
+  await m.getByRole('button', { name: 'Defend (call)', exact: true }).click();
+  await m.getByLabel('Chart notation').fill('KQs,99,AKo');
+  await m.getByRole('button', { name: 'Mark as Defend (call)' }).click();
+  await m.getByRole('button', { name: '3-bet', exact: true }).click();
+  await m.getByLabel('Chart notation').fill('AA');
+  await m.getByRole('button', { name: 'Mark as 3-bet' }).click();
+  // hand-class table: 22 defend combos, 6 to 3-bet
+  await expect(m.locator('.pfc-table tr.tot').first()).toContainText('22.0');
+  await expect(m.locator('.pfc-table tr.tot').first()).toContainText('6.0');
+  // suit by suit: unmark one AKo combo from the combo chips
+  await m.getByRole('button', { name: 'Defend (call)', exact: true }).click();
+  const akoCls = await m.locator('.pfc-grid .cell', { hasText: /^AKo$/ }).getAttribute('data-cls');
+  await m.locator(`.pfc-grid .cell[data-cls="${akoCls}"]`).click(); // fully marked → unmarks the class
+  await expect(m.locator('.pfc-table tr.tot').first()).toContainText('10.0');
+  await m.locator(`.pfc-grid .cell[data-cls="${akoCls}"]`).click(); // marks it again
+  await expect(m.locator('.pfc-table tr.tot').first()).toContainText('22.0');
+  await m.getByTestId('chart-combos').locator('.pfc-combo').first().click(); // one AKo combo off
+  await expect(m.locator('.pfc-table tr.tot').first()).toContainText('21.0');
+  // suit filter: only ♣ ticked → clicking KQs unmarks just K♣Q♣
+  for (const su of ['♠', '♥', '♦']) await m.getByLabel(`Paint ${su} combos`).uncheck();
+  const kqs = await m.locator('.pfc-grid .cell', { hasText: /^KQs$/ }).getAttribute('data-cls');
+  await m.locator(`.pfc-grid .cell[data-cls="${kqs}"]`).click();
+  await expect(m.locator('.pfc-table tr.tot').first()).toContainText('20.0');
+  await m.locator(`.pfc-grid .cell[data-cls="${kqs}"]`).click();
+  await expect(m.locator('.pfc-table tr.tot').first()).toContainText('21.0');
+  await page.locator('.modal').getByRole('button', { name: 'Close' }).click();
+  await expect(mp.getByRole('button', { name: /Preflop charts… \(1\)/ })).toBeVisible();
+  // play: BTN opens, BB calls → BB's range is exactly the charted defend hands
+  if (mobile) await tabs.getByRole('button', { name: /^Board/ }).click();
+  await board.getByRole('button', { name: /^3x/ }).click();
+  await board.getByRole('button', { name: /^Call/ }).click();
+  if (mobile) await mtab.click();
+  await mp.locator('.tabs').getByRole('button', { name: /^BB/ }).click();
+  await expect(mp.locator('.stat').first()).toContainText('21');
+  // the combo pop-up opens the chart editor on that hand
+  await mp.locator('.matrix .cell[data-cls="0"]').click();
+  await page.locator('.modal').getByRole('button', { name: /Mark AA in a preflop chart/ }).click();
+  await expect(page.getByTestId('chart-combos')).toContainText('AA');
+  await m.getByLabel('Use my charts in this hand').uncheck();
+  await page.locator('.modal').getByRole('button', { name: 'Close' }).click();
+  await expect(mp.locator('.stat').first()).not.toContainText(/^21$/);
+  expect(Number(await mp.locator('.stat b').first().innerText())).toBeGreaterThan(100);
+  expect(errors).toEqual([]);
+});

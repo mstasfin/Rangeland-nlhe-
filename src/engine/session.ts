@@ -15,6 +15,7 @@ import {
   ResolvedAction, effectiveStack, sprAtStreetStart, Street,
 } from './game';
 import { PlayerProfile, makeProfileFromTemplate, EstimateLevel } from './profiles';
+import { preflopSpot, chartActionOf, findChart, chartFactor, nodeActions, NODE_LABEL, type PreflopChart } from './preflopCharts';
 import { classifyPreflopAction, preflopActionFactor, PreflopScenario, SCENARIO_LABELS } from './preflop';
 import { ActionModel, autoPostflopModel, evaluateModel, PostflopKind, PostflopLabel } from './actions';
 import { classifyRange, BucketAssignment, BucketThresholds, DEFAULT_THRESHOLDS, Bucket } from './buckets';
@@ -45,6 +46,10 @@ export interface HandSession {
   bucketOverrides: Record<string, Record<number, Bucket>>;
   /** optional starting range per position (notation); default = all hands */
   startingRanges: Record<string, string>;
+  /** the user's preflop charts (seat × situation), used in place of the profile model when present */
+  preflopCharts?: PreflopChart[];
+  /** false = ignore the charts (profile model only) */
+  useCharts?: boolean;
   level: EstimateLevel;
   notes: string;
   tags: string[];
@@ -71,6 +76,8 @@ export interface RangeChange {
   assumptions: string[];
   scenario?: PreflopScenario;
   model?: ActionModel;
+  /** the change came from the user's preflop chart */
+  fromChart?: boolean;
 }
 
 export interface Snapshot {
@@ -263,9 +270,19 @@ export function replay(s: HandSession, opts: ReplayOptions): ReplayResult {
           const eff = effectiveStack(before, pIdx) / bb;
           const callers = historyBefore.filter((h) => !h.auto && h.street === 'preflop' && h.effective === 'call').length;
           let factor: Weights, assumptions: string[];
+          const spot = preflopSpot(historyBefore, ev.position);
+          const ca = chartActionOf(spot.node, act.effective);
+          const chart = s.useCharts !== false && ca ? findChart(s.preflopCharts ?? [], ev.position, spot.node, spot.vs) : null;
+          const cf = chart && ca ? chartFactor(chart, ca) : null;
+          let fromChart = false;
           if (ev.preflopNotation) {
             factor = parseRange(ev.preflopNotation);
             assumptions = [`User-specified P(action | hand): ${ev.preflopNotation}`];
+          } else if (cf && chart && ca) {
+            factor = cf;
+            fromChart = true;
+            const al = nodeActions(spot.node, ev.position).find((x) => x.action === ca)?.label ?? ca;
+            assumptions = [`Your preflop chart: ${ev.position}, ${NODE_LABEL[spot.node].toLowerCase()}${chart.vs !== 'any' ? ` (vs ${chart.vs})` : spot.vs !== 'any' ? ` (vs any opener; here ${spot.vs})` : ''}.`, `P(${al} | combo) is taken from the chart; hands not marked for ${al} are out of this range.`];
           } else {
             const r = preflopActionFactor({
               tableSize: s.config.tableSize, position: ev.position, scenario, profile: profileFor(s, opts, ev.position),
@@ -278,7 +295,8 @@ export function replay(s: HandSession, opts: ReplayOptions): ReplayResult {
           }
           if (preFloor > 0) for (let i = 0; i < NUM_COMBOS; i++) factor[i] = Math.max(preFloor, factor[i]);
           ranges[ev.position] = multiply(ranges[ev.position], factor);
-          changes.push({ position: ev.position, factor, kind: 'preflop', label: SCENARIO_LABELS[scenario], assumptions, scenario });
+          if (!fromChart && !ev.preflopNotation && chart && ca) assumptions = [...assumptions, `Your preflop chart for ${ev.position} here has no hands marked for this action, so the profile model was used.`];
+          changes.push({ position: ev.position, factor, kind: 'preflop', label: SCENARIO_LABELS[scenario], assumptions, scenario, fromChart });
         }
       } else {
         labels = postflopLabels(before, act, historyBefore);

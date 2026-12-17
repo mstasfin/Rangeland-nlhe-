@@ -36,6 +36,8 @@ export interface MatrixProps {
   history?: { idx: number; label: string; street: string; weights: Float64Array }[];
   historyIdx?: number;
   onJump?: (idx: number) => void;
+  /** open the preflop chart editor on this hand class */
+  onChart?: (cls: number) => void;
   /** highlight: a colour per combo (null = not highlighted, drawn dimmed) */
   comboColor?: (string | null)[] | null;
   /** outline / dim cells by comboColor (a highlight); false = colours only (e.g. the sub-bucket colour mode) */
@@ -280,6 +282,12 @@ export function ComboPopup(p: MatrixProps & { cls: number; onNav: (cls: number) 
                 );
               })}
             </div>
+          </div>
+        )}
+        {p.onChart && (
+          <div className="row">
+            <button className="small" onClick={() => { const c = cls; p.onClose(); p.onChart!(c); }}>Mark {CLASS_NAMES[cls]} in a preflop chart…</button>
+            <span className="small muted">set this hand's action (raise, call, 3-bet, squeeze…) for any seat, suit by suit</span>
           </div>
         )}
         <div className="small muted">Flop Drill sub-buckets use the drill's rules for any two cards on this board; the engine bucket is RangeLab's own grading against the opponent's range. Weight = how much of each combo is still in the range (100% = fully in). ←/→ step through the cells, ↑/↓ move a row, Esc closes.{p.onInspectCombo ? ' Click a combo to open it in the Inspector.' : ''} The pop-up can be switched off in Settings.</div>
