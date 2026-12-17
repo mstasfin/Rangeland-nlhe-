@@ -64,6 +64,11 @@ export function MatrixPanel() {
         equity={ws.equity?.values} baseMask={ws.baseMask} filterMatch={ws.filterMatch} hideFiltered={app.hideFiltered}
         selected={app.selClasses} onSelect={onSelect} multi={multi} label={`${ws.pos} range`}
         onInspectCombo={(c) => app.set({ selCombo: c })}
+        board={ws.snap.board}
+        preflopWeights={(() => { for (let k = ws.idx; k >= 0; k--) if (ws.snaps[k].board.length === 0) return ws.snaps[k].ranges[ws.pos] ?? null; return null; })()}
+        history={ws.snaps.map((sn, k) => ({ sn, k })).filter(({ sn, k }) => k === 0 || k === ws.idx || k === ws.snaps.length - 1 || sn.changes.some((c) => c.position === ws.pos)).map(({ sn, k }) => ({ idx: k, label: k === 0 ? 'Start of hand' : sn.label, street: sn.street, weights: sn.ranges[ws.pos] }))}
+        historyIdx={ws.idx}
+        onJump={(k) => app.set({ cursor: k >= ws.snaps.length - 1 ? null : k })}
       />
       <MatrixLegend mode={app.colorMode} />
       <div className="row">

@@ -206,5 +206,30 @@ test('matrix cell pop-up shows the combos, with prev/next', async ({ page }) => 
   await page.screenshot({ path: `test-results/shots/${test.info().project.name}-combo-popup.png` });
   await page.keyboard.press('Escape');
   await expect(page.locator('.modal-back')).toHaveCount(0);
+
+  // after an open, a call and a random flop: the pop-up shows the flop, Flop Drill sub-buckets and the range history
+  const btab = page.locator('.ws-mobile-tabs').getByRole('button', { name: /Board/ });
+  if (await btab.isVisible()) await btab.click();
+  const board = page.locator('[data-mpanel~="board"]').first();
+  await board.getByRole('button', { name: /^3x/ }).click();
+  await board.getByRole('button', { name: /^Call/ }).click();
+  await board.getByRole('button', { name: 'Random flop', exact: true }).click();
+  await board.getByText('BB to act').waitFor();
+  if (await tab.isVisible()) await tab.click();
+  await page.locator('.matrix .cell[data-cls="14"]').first().click();
+  const pop2 = page.locator('.modal');
+  await expect(pop2.getByLabel('Board').locator('.pcard')).toHaveCount(3);
+  expect(await pop2.locator('.drill-sub').count()).toBeGreaterThan(0);
+  await expect(pop2.getByText('Flop Drill sub-buckets', { exact: true })).toBeVisible();
+  const rows = pop2.locator('.hist-row');
+  expect(await rows.count()).toBeGreaterThanOrEqual(3);
+  await expect(rows.last()).toHaveClass(/cur/);
+  await rows.first().click();
+  await expect(rows.first()).toHaveClass(/cur/);
+  await expect(pop2.getByLabel('Board')).toHaveCount(0);
+  await page.screenshot({ path: `test-results/shots/${test.info().project.name}-combo-popup-history.png` });
+  await rows.last().click();
+  await expect(pop2.getByLabel('Board').locator('.pcard')).toHaveCount(3);
+  await page.screenshot({ path: `test-results/shots/${test.info().project.name}-combo-popup-flop.png` });
   expect(errors).toEqual([]);
 });

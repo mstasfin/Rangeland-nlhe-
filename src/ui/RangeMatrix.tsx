@@ -3,6 +3,8 @@ import { CLASS_COMBOS, CLASS_NAMES, NUM_CLASSES, classKind, comboCards, comboToP
 import { BucketAssignment, BUCKETS, BUCKET_LABELS, tagLabel } from '../engine/buckets';
 import { useApp, type ColorMode } from '../store/app';
 import { Modal, PlayingCard } from './common';
+import type { Card } from '../engine/cards';
+import { drillBucket, DRILL_PARENTS, DRILL_LEAVES, DRILL_LEAF_NOTES, CPFS_TIERS, CPFS_TIER_NOTES, THICK_TYPES } from '../engine/drillBuckets';
 
 export interface MatrixProps {
   weights: Float64Array;
@@ -25,7 +27,18 @@ export interface MatrixProps {
   popup?: boolean;
   /** extra action in the pop-up, e.g. "show in inspector" */
   onInspectCombo?: (combo: number) => void;
+  /** board shown in the pop-up (and used for the Flop Drill sub-buckets) */
+  board?: Card[];
+  /** weights after the last preflop action, shown per combo in the pop-up */
+  preflopWeights?: Float64Array | null;
+  /** range history for the pop-up: one entry per step that changed this range */
+  history?: { idx: number; label: string; street: string; weights: Float64Array }[];
+  historyIdx?: number;
+  onJump?: (idx: number) => void;
 }
+
+/** bucket colour classes, in the same order as the drill's 6 parents */
+const PARENT_BG = ['cpfs', 'thick', 'thin', 'sdv', 'draw', 'air'];
 
 const heat = (x: number) => {
   // 0 -> red, 0.5 -> amber, 1 -> green (hue interpolation)
@@ -140,6 +153,20 @@ export function ComboPopup(p: MatrixProps & { cls: number; onNav: (cls: number) 
     const a = assignments?.[id];
     if (a) byBucket[a.bucket] = (byBucket[a.bucket] ?? 0) + weights[id];
   }
+  const board = p.board ?? [];
+  const drill = useMemo(() => (board.length >= 3 ? new Map(ids.map((id) => [id, drillBucket(id, board)])) : null), [cls, board.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+  /** breakdown key: CPFS by tier, Thick value by type, the others by sub-bucket (as in the drill) */
+  const byLeaf = new Map<string, { w: number; parent: number; name: string; note: string; order: number }>();
+  if (drill) for (const id of ids) {
+    const d = drill.get(id);
+    if (!d || (mask && !mask[id]) || !(weights[id] > 0)) continue;
+    const sub = d.tier ? `${CPFS_TIERS[d.tier.t]} (${CPFS_TIER_NOTES[d.tier.t]})` : d.thick !== undefined ? THICK_TYPES[d.thick] : DRILL_LEAVES[d.leaf];
+    const key = `${d.parent}:${sub}`;
+    const cur = byLeaf.get(key) ?? { w: 0, parent: d.parent, name: sub, note: DRILL_LEAF_NOTES[d.leaf], order: d.leaf * 10 + (d.tier?.t ?? d.thick ?? 0) };
+    cur.w += weights[id];
+    byLeaf.set(key, cur);
+  }
+  const histAvg = (w: Float64Array) => { let n = 0, t = 0; for (const id of ids) { if (mask && !mask[id]) continue; n++; t += w[id]; } return n ? t / n : 0; };
   const blockedWhy = (id: number) => {
     if (!mask || mask[id]) return null;
     if (baseMask && baseMask[id]) return 'blocked by hero cards';
@@ -153,6 +180,12 @@ export function ComboPopup(p: MatrixProps & { cls: number; onNav: (cls: number) 
           <button onClick={() => p.onNav((cls + NUM_CLASSES - 1) % NUM_CLASSES)} aria-label="Previous cell" title="Previous cell (←)">←</button>
           <span className="cls">{CLASS_NAMES[cls]}</span>
           <button onClick={() => p.onNav((cls + 1) % NUM_CLASSES)} aria-label="Next cell" title="Next cell (→)">→</button>
+          {p.board && p.board.length > 0 && (
+            <span className="row" style={{ gap: 3 }} aria-label="Board">
+              <span className="muted small">on</span>
+              {p.board.map((c) => <PlayingCard key={c} card={c} size="sm" />)}
+            </span>
+          )}
           <span className="muted small">{kindTxt}</span>
           <span className="spacer" />
           <span className="stat"><b>{possible}/{ids.length}</b><span>possible</span></span>
@@ -163,6 +196,12 @@ export function ComboPopup(p: MatrixProps & { cls: number; onNav: (cls: number) 
           <div className="col" style={{ gap: 2 }}>
             <div className="bucketbar">{BUCKETS.map((b) => (byBucket[b] ? <div key={b} className={`bg-${b}`} style={{ width: `${(byBucket[b] / wsum) * 100}%` }} title={`${BUCKET_LABELS[b]} ${pctTxt(byBucket[b] / wsum)}`} /> : null))}</div>
             <div className="legend">{BUCKETS.filter((b) => byBucket[b]).map((b) => <span key={b}><i className={`bg-${b}`} />{BUCKET_LABELS[b]} {pctTxt(byBucket[b] / wsum)}</span>)}</div>
+          </div>
+        )}
+        {drill && byLeaf.size > 0 && (
+          <div className="col" style={{ gap: 2 }}>
+            <span className="small"><b>Flop Drill sub-buckets</b> <span className="muted">(weighted combos in this cell)</span></span>
+            <div className="legend">{[...byLeaf.entries()].sort((a, b) => a[1].order - b[1].order).map(([k, v]) => <span key={k} title={v.note}><i className={`bg-${PARENT_BG[v.parent]}`} />{DRILL_PARENTS[v.parent]} · {v.name} <b>{v.w.toFixed(2)}</b></span>)}</div>
           </div>
         )}
         <div className="combo-grid">
@@ -183,10 +222,22 @@ export function ComboPopup(p: MatrixProps & { cls: number; onNav: (cls: number) 
                 <div className="wbar"><div style={{ width: `${w * 100}%` }} /></div>
                 {why ? <span className="small muted">{why}</span> : (
                   <>
-                    {a && <span className={`bk bg-${a.bucket}`} title={a.reason}>{BUCKET_LABELS[a.bucket]}</span>}
+                    {(() => {
+                      const d = drill?.get(id);
+                      if (!d) return null;
+                      const extra = d.tier ? ` · ${CPFS_TIERS[d.tier.t]}` : d.thick !== undefined ? ` · ${THICK_TYPES[d.thick]}` : '';
+                      return (
+                        <span className="drill-sub" title={`${d.rule}. ${DRILL_LEAF_NOTES[d.leaf]}${d.tier ? ` ${CPFS_TIERS[d.tier.t]}: beaten by ${d.tier.better} of ${d.tier.pool} possible hands (${(100 * d.tier.better / (d.tier.pool || 1)).toFixed(1)}%; ${CPFS_TIER_NOTES[d.tier.t]}).` : ''}`}>
+                          <span className={`bk bg-${PARENT_BG[d.parent]}`}>{DRILL_PARENTS[d.parent]}{extra}</span>
+                          {d.leaf > 1 && <span className="small">{DRILL_LEAVES[d.leaf]}</span>}
+                        </span>
+                      );
+                    })()}
+                    {a && <span className="small muted" title={a.reason}>Engine bucket: {BUCKET_LABELS[a.bucket]}</span>}
                     {a && <span className="small">{a.info.label}{a.info.draws.length ? <span className="muted"> + {a.info.draws.map((d) => tagLabel(d)).join(', ')}</span> : null}</span>}
                     {eq !== undefined && !Number.isNaN(eq) && <span className="small muted">equity {pctTxt(eq, 1)}</span>}
                     {actionFactor && <span className="small muted">P(last action) {pctTxt(actionFactor[id])}</span>}
+                    {p.preflopWeights && board.length > 0 && <span className="small muted">preflop range {pctTxt(p.preflopWeights[id])}</span>}
                     {hidden && <span className="small muted">hidden by filter</span>}
                   </>
                 )}
@@ -194,7 +245,26 @@ export function ComboPopup(p: MatrixProps & { cls: number; onNav: (cls: number) 
             );
           })}
         </div>
-        <div className="small muted">Weight = how much of each combo is still in the range (100% = fully in). ←/→ step through the cells, ↑/↓ move a row, Esc closes.{p.onInspectCombo ? ' Click a combo to open it in the Inspector.' : ''} The pop-up can be switched off in Settings.</div>
+        {p.history && p.history.length > 0 && (
+          <div className="col" style={{ gap: 2 }}>
+            <span className="small"><b>Range history of {CLASS_NAMES[cls]}</b> <span className="muted">— click an action to see the range at that point (preflop included)</span></span>
+            <div className="hist">
+              {p.history.map((h) => {
+                const avg = histAvg(h.weights);
+                return (
+                  <button key={h.idx} className={`hist-row ${h.idx === p.historyIdx ? 'cur' : ''}`} onClick={() => p.onJump?.(h.idx)} title={h.label}>
+                    <span className="badge">{h.street}</span>
+                    <span className="lbl">{h.label}</span>
+                    <span className="bar"><i style={{ width: `${avg * 100}%` }} /></span>
+                    <b className="mono">{pctTxt(avg)}</b>
+                    <span className="combos mono">{ids.map((id) => (mask && !mask[id] ? '·' : Math.round(h.weights[id] * 100))).join(' ')}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+        <div className="small muted">Flop Drill sub-buckets use the drill's rules for any two cards on this board; the engine bucket is RangeLab's own grading against the opponent's range. Weight = how much of each combo is still in the range (100% = fully in). ←/→ step through the cells, ↑/↓ move a row, Esc closes.{p.onInspectCombo ? ' Click a combo to open it in the Inspector.' : ''} The pop-up can be switched off in Settings.</div>
       </div>
     </Modal>
   );
