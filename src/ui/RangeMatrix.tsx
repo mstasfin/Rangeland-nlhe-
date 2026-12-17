@@ -17,7 +17,8 @@ export interface MatrixProps {
   hideFiltered?: boolean;
   selected: number[];
   onSelect: (classes: number[], how: 'replace' | 'add' | 'toggle') => void;
-  onPaint?: (cls: number) => void;
+  /** `start` is true for the cell where the press began (a drag then passes false) */
+  onPaint?: (cls: number, start: boolean) => void;
   multi?: boolean;
   label?: string;
   /** open the combo pop-up when a single cell is clicked (default: the "combo pop-up" setting) */
@@ -62,9 +63,15 @@ export function RangeMatrix(p: MatrixProps) {
     if (cls === null) return;
     (e.target as HTMLElement).releasePointerCapture?.(e.pointerId);
     const how = e.shiftKey || e.metaKey || e.ctrlKey || p.multi ? 'toggle' : 'replace';
+    if (how === 'replace' && !p.onPaint && selSet.has(cls)) {
+      // clicking a cell that is already selected deselects it
+      drag.current = { active: true, seen: new Set([cls]), tap: false };
+      p.onSelect(p.selected.filter((c) => c !== cls), 'replace');
+      return;
+    }
     drag.current = { active: true, seen: new Set([cls]), tap: how === 'replace' };
     p.onSelect([cls], how);
-    p.onPaint?.(cls);
+    p.onPaint?.(cls, true);
   };
   const onMove = (e: React.PointerEvent) => {
     if (!drag.current.active) return;
@@ -72,7 +79,7 @@ export function RangeMatrix(p: MatrixProps) {
     if (cls === null || drag.current.seen.has(cls)) return;
     drag.current.seen.add(cls);
     p.onSelect([cls], 'add');
-    p.onPaint?.(cls);
+    p.onPaint?.(cls, false);
   };
   const end = () => { drag.current.active = false; };
   const up = () => {

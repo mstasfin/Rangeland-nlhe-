@@ -143,6 +143,21 @@ test('random flop, turn and river: workspace, equity calculator, flop study', as
   await page.locator('.modal').getByRole('button', { name: 'Random card' }).click();
   const dealt = await board.locator('.pcard.big:not(.empty)').count();
   expect(dealt).toBe(5);
+  // change a dealt card by hand: click the turn, the picker crosses out cards in use, pick a free one
+  const cardTitles = () => board.locator('.pcard.big:not(.empty)').evaluateAll((els) => els.map((e) => e.textContent));
+  const before = await cardTitles();
+  await board.locator('.pcard.big:not(.empty)').nth(3).click();
+  const picker = page.locator('.modal');
+  await expect(picker.locator('.picker button:disabled')).toHaveCount(5);
+  const free = picker.locator('.picker button:not(:disabled)').first();
+  const freeName = (await free.innerText()).trim();
+  await free.click();
+  await expect(board.locator('.pcard.big:not(.empty)').nth(3)).toHaveText(freeName);
+  // ↻ swaps one card for a random free one; the other cards stay
+  await board.getByRole('button', { name: 'Swap board card 5 for a random card' }).click();
+  const after = await cardTitles();
+  expect(after.slice(0, 3)).toEqual(before.slice(0, 3));
+  expect(new Set(after).size).toBe(5);
   await page.screenshot({ path: `test-results/shots/${test.info().project.name}-random-ws.png`, fullPage: true });
 
   // equity calculator: random flop, + turn, + river; hero's AsQc never on the board

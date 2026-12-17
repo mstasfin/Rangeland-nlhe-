@@ -95,6 +95,7 @@ export function CardPicker({ count, upTo, used, initial, title, onDone, onClose,
           {random !== 'cards' && <span className="small muted">{flopMode === 'deal' ? 'Flops: real deal odds (22,100)' : 'Flops: each of 1,755 classes equally'} · known cards are skipped</span>}
         </div>
       )}
+      {usedSet.size > 0 && <div className="small muted" style={{ marginBottom: 4 }}>Crossed-out cards are already in use (board, hole cards or dead cards) and can't be picked.</div>}
       <div className="picker" style={{ marginBottom: 8 }}>
         {[3, 2, 1, 0].map((s) => RANK_CHARS.split('').reverse().map((_, ri) => {
           const r = 12 - ri;

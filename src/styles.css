@@ -185,3 +185,5 @@ button.die svg { transition: transform .12s; }
 .combo-tile.selected { border-color: var(--sel); }
 .combo-pop-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .combo-pop-head .cls { font-family: var(--mono); font-size: 24px; font-weight: 700; min-width: 64px; text-align: center; }
+
+.picker button:disabled { text-decoration: line-through; opacity: .28; }

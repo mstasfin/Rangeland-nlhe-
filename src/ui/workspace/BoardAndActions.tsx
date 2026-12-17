@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { useWS } from './context';
-import { nextDecision, autoFolds, HandEvent } from '../../engine/session';
+import { nextDecision, autoFolds, HandEvent, activeEvents } from '../../engine/session';
 import { effectiveStack, sidePots, sprAtStreetStart, ActionType, GameState, legalActions, applyAction, dealStreet } from '../../engine/game';
 import { requiredEquity, potOddsRatio } from '../../engine/equity';
 import { classifyBoard, classifyRunoutCard } from '../../engine/board';
 import { evId } from '../../engine/factory';
-import { drawFlop, drawNextCard } from '../../engine/flops';
+import { drawFlop, drawNextCard, randomCards } from '../../engine/flops';
+import { cardToPretty } from '../../engine/cards';
 import { useApp } from '../../store/app';
 import { uiAlert, uiConfirm } from '../dialogs';
 import { CardPicker, PlayingCard, Stat, money, pct, Tip, DieButton } from '../common';
@@ -97,6 +98,21 @@ export function BoardAndActions() {
     } catch (e) { void uiAlert((e as Error).message); }
   };
   const [pending, setPending] = useState<HandEvent[]>([]);
+  /** board slot whose card is being changed by hand */
+  const [swap, setSwap] = useState<number | null>(null);
+  const boardEvents = activeEvents(session).filter((e): e is Extract<HandEvent, { kind: 'board' }> => e.kind === 'board');
+  /** every card in use anywhere in this line of the hand (all streets, also later ones), plus dead and hero cards */
+  const allUsed = [...new Set([...boardEvents.flatMap((e) => e.cards), ...session.deadCards, ...session.heroCards])];
+  const replaceBoardCard = (slot: number, nc: number) => {
+    const old = snap.board[slot];
+    const ev = boardEvents.find((e) => e.cards.includes(old));
+    if (!ev || old === nc) return;
+    ws.replaceEvent(ev.id, { ...ev, cards: ev.cards.map((c) => (c === old ? nc : c)) });
+  };
+  const rerollCard = (slot: number) => {
+    try { replaceBoardCard(slot, randomCards(1, allUsed)[0]); } catch (e) { void uiAlert((e as Error).message); }
+  };
+  const slotName = (i: number) => (i < 3 ? `flop card ${i + 1}` : i === 3 ? 'turn' : 'river');
   /** "+" on any empty board slot: open the picker for the next street (closing the betting round first if needed). */
   const plus = async () => {
     const r = await closeFirst(streetName);
@@ -127,7 +143,14 @@ export function BoardAndActions() {
     <div className="col">
       <div className="row">
         <h3 style={{ margin: 0 }}>Board</h3>
-        {[0, 1, 2, 3, 4].map((i) => <PlayingCard key={i} card={snap.board[i] ?? null} size="big" onClick={i >= snap.board.length ? () => void plus() : undefined} title={i >= snap.board.length ? `Deal ${streetName}` : undefined} />)}
+        {[0, 1, 2, 3, 4].map((i) => (
+          <span key={i} className="col" style={{ gap: 2, alignItems: 'center' }}>
+            <PlayingCard card={snap.board[i] ?? null} size="big"
+              onClick={i >= snap.board.length ? () => void plus() : () => setSwap(i)}
+              title={i >= snap.board.length ? `Choose the ${streetName} cards` : `Change the ${slotName(i)} (${cardToPretty(snap.board[i])}): pick a card`} />
+            {i < snap.board.length && <button className="small" onClick={() => rerollCard(i)} title="Swap only this card for a random card from the remaining deck" aria-label={`Swap board card ${i + 1} for a random card`}>↻</button>}
+          </span>
+        ))}
         <span className="dice" aria-label="Random cards">
           <DieButton pips={3} short="flop" label="Random flop" disabled={snap.board.length >= 3 || game.handOver} onClick={() => void rollTo(3)}
             title={snap.board.length >= 3 ? 'Flop already dealt (edit it in the timeline)' : flopMode === 'deal' ? 'Random flop — real deal odds over the 22,100 flops, skipping known cards' : 'Random flop — each of the 1,755 flop classes equally likely'} />
@@ -192,6 +215,10 @@ export function BoardAndActions() {
             </div>
           )}
         </div>
+      )}
+      {swap !== null && snap.board[swap] !== undefined && (
+        <CardPicker count={1} title={`Change the ${slotName(swap)} (now ${cardToPretty(snap.board[swap])})`} used={allUsed} onClose={() => setSwap(null)}
+          onDone={(cs) => { const slot = swap; setSwap(null); replaceBoardCard(slot, cs[0]); }} />
       )}
       {pick && (
         <CardPicker count={game.street === 'preflop' ? 3 : 1} title={`Deal ${streetName}`} used={known} onClose={() => { setPick(false); setPending([]); }}

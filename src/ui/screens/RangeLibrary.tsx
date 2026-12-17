@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { uiConfirm, uiAlert } from '../dialogs';
 import { useApp } from '../../store/app';
 import { RangeMatrix } from '../RangeMatrix';
@@ -31,10 +31,13 @@ export function RangeLibrary() {
   const cats = useMemo(() => [...new Set(app.presets.map((p) => p.category))], [app.presets]);
   const list = app.presets.filter((p) => (!cat || p.category === cat) && (!q || p.name.toLowerCase().includes(q.toLowerCase())));
   const update = (w: Float64Array) => { setWeights(w); setText(rangeToNotation(w)); setDirty(true); };
-  const paint = (cls: number) => {
+  /** a press on a cell already at the brush weight erases instead (for the whole drag) */
+  const erase = useRef(false);
+  const paint = (cls: number, start: boolean) => {
     if (tool !== 'paint') return;
+    if (start) erase.current = brush > 0 && CLASS_COMBOS[cls].every((id) => Math.abs(weights[id] - brush) < 1e-9);
     const w = new Float64Array(weights);
-    for (const id of CLASS_COMBOS[cls]) w[id] = brush;
+    for (const id of CLASS_COMBOS[cls]) w[id] = erase.current ? 0 : brush;
     update(w);
   };
   const parsed = tryParseRange(text);
@@ -98,9 +101,12 @@ export function RangeLibrary() {
           <button aria-pressed={tool === 'paint'} onClick={() => setTool('paint')}>Paint</button>
           <button aria-pressed={tool === 'select'} onClick={() => setTool('select')}>Select / suit editor</button>
           {tool === 'paint' && <><label>Brush weight</label><input type="range" min={0} max={1} step={0.05} value={brush} onChange={(e) => setBrush(Number(e.target.value))} /><span className="mono">{pct(brush, 0)}</span></>}
-          <Tip text="Paint: click or drag to set every combo of a cell to the brush weight (0% erases). Select: pick a cell to edit its individual suit combinations." />
+          <Tip text="Paint: click or drag to set every combo of a cell to the brush weight (0% erases; clicking a cell already at the brush weight erases it). Select: pick a cell to edit its individual suit combinations." />
         </div>
-        <RangeMatrix weights={weights} mask={null} mode="weight" selected={sel} onSelect={(c, how) => setSel(how === 'replace' ? c : [...new Set([...sel, ...c])])} onPaint={tool === 'paint' ? paint : undefined} label="Range editor" />
+        <RangeMatrix weights={weights} mask={null} mode="weight" selected={tool === 'select' ? sel : []} onSelect={(c, how) => {
+          if (tool !== 'select') return;
+          setSel((prev) => { const next = new Set(how === 'replace' ? [] : prev); for (const x of c) { if (how === 'toggle' && next.has(x)) next.delete(x); else next.add(x); } return [...next]; });
+        }} onPaint={tool === 'paint' ? paint : undefined} label="Range editor" />
         {tool === 'select' && sel.length > 0 && (
           <div className="col">
             <h4>Suit combinations</h4>
