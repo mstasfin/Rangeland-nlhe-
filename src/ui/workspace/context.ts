@@ -29,6 +29,7 @@ export interface WSCtx {
   /** insert several events after the cursor, in order */
   insertEvents: (evs: HandEvent[]) => void;
   replaceEvent: (id: string, ev: HandEvent) => void;
+  replaceBoards: (updates: { id: string; cards: number[] }[]) => void;
   removeEvent: (id: string) => void;
   truncateFrom: (eventIndex: number) => void;
 }

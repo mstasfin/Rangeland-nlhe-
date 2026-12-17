@@ -382,3 +382,45 @@ test('the matrix tab follows the player to act', async ({ page }) => {
   expect(await active()).toMatch(/^BB/);
   expect(errors).toEqual([]);
 });
+
+test('dealing a street again after stepping back replaces it instead of adding a second one', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/');
+  await nav(page, 'Dashboard');
+  await page.getByRole('button', { name: /New hand/ }).first().click();
+  await page.locator('.modal').getByRole('button', { name: /^Create/ }).click();
+  const board = page.locator('[data-mpanel~="board"]').first();
+  const cards = () => board.locator('.pcard.big:not(.empty)').evaluateAll((els) => els.map((e) => e.textContent));
+  await board.getByRole('button', { name: /^3x/ }).click();
+  await board.getByRole('button', { name: /^Call/ }).click();
+  await board.getByRole('button', { name: 'Random flop', exact: true }).click();
+  await board.getByText('BB to act').waitFor();
+  await board.getByRole('button', { name: 'Check', exact: true }).click();
+  await board.getByText(/^BTN.*to act$/).waitFor();
+  // step back to before the flop (after BB's call), then roll the flop die again
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await expect(board.locator('.pcard.big:not(.empty)')).toHaveCount(0);
+  await board.getByRole('button', { name: 'Random flop', exact: true }).click();
+  await expect(page.locator('.modal')).toContainText('already has the flop');
+  await page.getByRole('button', { name: 'Replace', exact: true }).click();
+  // the new flop is shown, there is still one flop, and BB's check after it is kept
+  await expect(board.locator('.pcard.big:not(.empty)')).toHaveCount(3);
+  await board.getByText('BB to act').waitFor();
+  await page.keyboard.press('ArrowRight');
+  await board.getByText(/^BTN.*to act$/).waitFor();
+  await expect(page.getByText(/Duplicate card/)).toHaveCount(0);
+  // the same with "+": pick the flop by hand from the picker, which replaces it too
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  await board.locator('.pcard.big.empty').first().click();
+  await expect(page.locator('.modal')).toContainText('Replace the flop');
+  await page.locator('.modal').getByRole('button', { name: /Random/ }).first().click();
+  await expect(board.locator('.pcard.big:not(.empty)')).toHaveCount(3);
+  const f = await cards();
+  expect(new Set(f).size).toBe(3);
+  await page.keyboard.press('ArrowRight');
+  await board.getByText(/^BTN.*to act$/).waitFor();
+  await expect(page.getByText(/Duplicate card/)).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

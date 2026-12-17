@@ -56,8 +56,31 @@ export function BoardAndActions() {
   const flopMode = useApp((a) => a.settings.flopDrawMode);
   /** every card that is physically out of the deck: board, dead cards and hero's hole cards (in both modes) */
   const known = [...new Set([...snap.board, ...session.deadCards, ...session.heroCards])];
-  const dealRandom = () => {
+  const boardEvents = activeEvents(session).filter((e): e is Extract<HandEvent, { kind: 'board' }> => e.kind === 'board');
+  /** every card in use anywhere in this line of the hand (all streets, also later ones), plus dead and hero cards */
+  const allUsed = [...new Set([...boardEvents.flatMap((e) => e.cards), ...session.deadCards, ...session.heroCards])];
+  /** board events that come after the step being viewed (the hand was already dealt further, and we stepped back) */
+  const laterBoards = activeEvents(session).slice(snap.index + 1).filter((e): e is Extract<HandEvent, { kind: 'board' }> => e.kind === 'board');
+  /** cards in use, not counting the cards of the board events about to be replaced */
+  const usedExcept = (skip: { cards: number[] }[]) => allUsed.filter((c) => !skip.some((e) => e.cards.includes(c)));
+  const streetOfBoard = (n: number) => (n === 0 ? 'flop' : n === 3 ? 'turn' : 'river');
+  /** Stepped back before a street that is already dealt later in the timeline: offer to replace it instead of adding a second one. */
+  const confirmReplace = (n: number) => {
+    const evs = laterBoards.slice(0, n);
+    let len = snap.board.length;
+    const names = evs.map((e) => { const t = `${streetOfBoard(len)} ${e.cards.map(cardToPretty).join(' ')}`; len += e.cards.length; return t; });
+    return uiConfirm(`This hand already has the ${names.join(' and the ')} later in the timeline. Replace ${evs.length > 1 ? 'them' : 'it'} with the new card${evs.length > 1 || snap.board.length === 0 ? 's' : ''}? The actions after ${evs.length > 1 ? 'them' : 'it'} are kept (and re-checked).`, { ok: 'Replace' });
+  };
+  const dealRandom = async () => {
     try {
+      if (laterBoards.length) {
+        const lb = laterBoards[0];
+        if (!(await confirmReplace(1))) return;
+        const ex = usedExcept([lb]);
+        const cards = game.street === 'preflop' ? drawFlop({ exclude: ex, mode: flopMode }) : randomCards(1, ex);
+        ws.replaceBoards([{ id: lb.id, cards }]);
+        return;
+      }
       const cards = game.street === 'preflop' ? drawFlop({ exclude: known, mode: flopMode }) : [drawNextCard(snap.board, known)];
       ws.insertEvent({ id: evId(), kind: 'board', cards });
     } catch (e) { void uiAlert((e as Error).message); }
@@ -76,6 +99,22 @@ export function BoardAndActions() {
     try {
       if (snap.board.length >= target) return;
       if (game.handOver) { await uiAlert('The hand is over (everyone else folded), so no more cards can be dealt.'); return; }
+      if (laterBoards.length) {
+        // count the streets needed to reach `target`, replace the ones that already exist later in the timeline
+        const need: { cnt: number }[] = [];
+        for (let len = snap.board.length; len < target; len += len === 0 ? 3 : 1) need.push({ cnt: len === 0 ? 3 : 1 });
+        const use = laterBoards.slice(0, need.length);
+        if (!(await confirmReplace(use.length))) return;
+        const ex = usedExcept(use);
+        const ups = use.map((e, i) => {
+          const cards = need[i].cnt === 3 ? drawFlop({ exclude: ex, mode: flopMode }) : randomCards(1, ex);
+          ex.push(...cards);
+          return { id: e.id, cards };
+        });
+        ws.replaceBoards(ups);
+        if (need.length > use.length) await uiAlert(`Replaced the ${use.length > 1 ? 'cards' : streetOfBoard(snap.board.length)} already in the timeline. To deal the ${STREET_OF_LEN[target === 3 ? 0 : target - 1]}, go to the end of the hand (⏭) first.`);
+        return;
+      }
       const events: HandEvent[] = [];
       const said: string[] = [];
       let g = game;
@@ -100,9 +139,6 @@ export function BoardAndActions() {
   const [pending, setPending] = useState<HandEvent[]>([]);
   /** board slot whose card is being changed by hand */
   const [swap, setSwap] = useState<number | null>(null);
-  const boardEvents = activeEvents(session).filter((e): e is Extract<HandEvent, { kind: 'board' }> => e.kind === 'board');
-  /** every card in use anywhere in this line of the hand (all streets, also later ones), plus dead and hero cards */
-  const allUsed = [...new Set([...boardEvents.flatMap((e) => e.cards), ...session.deadCards, ...session.heroCards])];
   const replaceBoardCard = (slot: number, nc: number) => {
     const old = snap.board[slot];
     const ev = boardEvents.find((e) => e.cards.includes(old));
@@ -115,6 +151,7 @@ export function BoardAndActions() {
   const slotName = (i: number) => (i < 3 ? `flop card ${i + 1}` : i === 3 ? 'turn' : 'river');
   /** "+" on any empty board slot: open the picker for the next street (closing the betting round first if needed). */
   const plus = async () => {
+    if (laterBoards.length) { setPending([]); setPick(true); return; }
     const r = await closeFirst(streetName);
     if (!r) return;
     setPending(r.events);
@@ -187,7 +224,7 @@ export function BoardAndActions() {
       {!ws.atEnd && <div className="notice info">Viewing step {ws.idx} of {ws.snaps.length - 1}. New actions are INSERTED here; later events are re-validated and recalculated.</div>}
       {game.handOver && <div className="notice info">Hand complete.</div>}
       {needStreet && <div className="row"><button className="primary" onClick={() => { setPending([]); setPick(true); }}>Deal {streetName}</button>
-        <button onClick={dealRandom} title={game.street === 'preflop' ? (flopMode === 'deal' ? 'Uniform over the 22,100 flops, skipping known cards (Settings: real deal odds)' : 'Each of the 1,755 flop classes equally likely, skipping known cards (Settings)') : 'Uniform over the cards left in the deck'}>Deal random {streetName}</button><span className="muted">Betting round complete.</span></div>}
+        <button onClick={() => void dealRandom()} title={game.street === 'preflop' ? (flopMode === 'deal' ? 'Uniform over the 22,100 flops, skipping known cards (Settings: real deal odds)' : 'Each of the 1,755 flop classes equally likely, skipping known cards (Settings)') : 'Uniform over the cards left in the deck'}>Deal random {streetName}</button><span className="muted">Betting round complete.</span></div>}
       {legal && (
         <div className="col">
           <div className="row">
@@ -221,9 +258,16 @@ export function BoardAndActions() {
           onDone={(cs) => { const slot = swap; setSwap(null); replaceBoardCard(slot, cs[0]); }} />
       )}
       {pick && (
-        <CardPicker count={game.street === 'preflop' ? 3 : 1} title={`Deal ${streetName}`} used={known} onClose={() => { setPick(false); setPending([]); }}
+        <CardPicker count={game.street === 'preflop' ? 3 : 1}
+          title={laterBoards.length ? `Replace the ${streetName} ${laterBoards[0].cards.map(cardToPretty).join(' ')} (later actions are kept)` : `Deal ${streetName}`}
+          used={laterBoards.length ? usedExcept([laterBoards[0]]) : known} onClose={() => { setPick(false); setPending([]); }}
           random={game.street === 'preflop' ? 'flop' : 'cards'} flopMode={flopMode}
-          onDone={(cs) => { setPick(false); ws.insertEvents([...pending, { id: evId(), kind: 'board', cards: cs }]); setPending([]); }} />
+          onDone={(cs) => {
+            setPick(false);
+            if (laterBoards.length) ws.replaceBoards([{ id: laterBoards[0].id, cards: cs }]);
+            else ws.insertEvents([...pending, { id: evId(), kind: 'board', cards: cs }]);
+            setPending([]);
+          }} />
       )}
     </div>
   );

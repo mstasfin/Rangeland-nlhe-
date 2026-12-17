@@ -66,6 +66,14 @@ export function Workspace() {
   };
   const insertEvent = (ev: HandEvent) => insertEvents([ev]);
   const replaceEvent = (id: string, ev: HandEvent) => app.setEvents(events.map((e) => (e.id === id ? ev : e)));
+  /** Give existing board events new cards (later actions are kept) and move the cursor to the last one changed. */
+  const replaceBoards = (updates: { id: string; cards: number[] }[]) => {
+    if (!updates.length) return;
+    const by = new Map(updates.map((u) => [u.id, u.cards]));
+    app.setEvents(events.map((e) => (e.kind === 'board' && by.has(e.id) ? { ...e, cards: by.get(e.id)! } : e)));
+    const last = Math.max(...updates.map((u) => events.findIndex((e) => e.id === u.id)));
+    app.set({ cursor: last + 1 });
+  };
   const removeEvent = (id: string) => { app.setEvents(events.filter((e) => e.id !== id)); app.set({ cursor: null, selectedEvent: null }); };
   const truncateFrom = (i: number) => { app.setEvents(events.slice(0, i)); app.set({ cursor: null }); };
 
@@ -100,7 +108,7 @@ export function Workspace() {
   const ctx: WSCtx = {
     session, rep, snaps, idx, snap, atEnd: idx === snaps.length - 1, pos, weights, mask, baseMask, assignments, actionFactor,
     toAct, filterMatch, equity: equity && equity.key === `${idx}:${pos}` ? equity : null, setEquity, profiles, opts,
-    insertEvent, insertEvents, replaceEvent, removeEvent, truncateFrom,
+    insertEvent, insertEvents, replaceEvent, replaceBoards, removeEvent, truncateFrom,
   };
   const st = rangeStats(weights, mask);
   return (
