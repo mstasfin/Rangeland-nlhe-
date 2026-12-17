@@ -39,21 +39,23 @@ export function MatrixPanel() {
   const isHero = ws.session.seats.find((s) => s.position === ws.pos)?.isHero;
   // ---- bucket / sub-bucket highlight (set from the Buckets tab) ----
   const hl = app.highlight && app.highlight.pos === ws.pos && app.highlight.keys.length ? app.highlight.keys : null;
-  const comboColor = useMemo(() => {
+  const hlData = useMemo(() => {
     if (!hl) return null;
     const drill = drillAll(ws.snap.board);
     const out: (string | null)[] = new Array(1326).fill(null);
+    const counts: Record<string, { w: number; r: number }> = {};
     // a sub-bucket's own colour wins over its parent's when both are highlighted
     const order = [...hl].sort((a, b) => Number(a.startsWith('p:') || a.startsWith('e:')) - Number(b.startsWith('p:') || b.startsWith('e:')));
     for (let i = 0; i < 1326; i++) {
       if (!ws.mask[i]) continue;
       for (const k of order) {
         const hit = k.startsWith('e:') ? ws.assignments?.[i]?.bucket === k.slice(2) : drillMatches(drill?.[i] ?? null, k);
-        if (hit) { out[i] = hlColor(k); break; }
+        if (hit) { out[i] = hlColor(k); const c = counts[k] ?? (counts[k] = { w: 0, r: 0 }); if (ws.weights[i] > 0) { c.w += ws.weights[i]; c.r++; } break; }
       }
     }
-    return out;
-  }, [hl?.join(), ws.snap.board, ws.mask, ws.assignments]); // eslint-disable-line react-hooks/exhaustive-deps
+    return { out, counts };
+  }, [hl?.join(), ws.snap.board, ws.mask, ws.assignments, ws.weights]);
+  const comboColor = hlData?.out ?? null; // eslint-disable-line react-hooks/exhaustive-deps
   // ---- range editor for the selected seat ----
   const [draft, setDraft] = useState<Float64Array | null>(null);
   const [brush, setBrush] = useState(1);
@@ -131,7 +133,8 @@ export function MatrixPanel() {
       {hl && (
         <div className="row">
           <span className="small muted">Highlighted:</span>
-          {hl.map((k) => <span key={k} className="hl-chip"><i style={{ background: hlColor(k) }} />{hlName(k)}</span>)}
+          {hl.map((k) => <span key={k} className="hl-chip" title="weighted combos (raw combos), each combo counted once"><i style={{ background: hlColor(k) }} />{hlName(k)} <b className="mono">{(hlData?.counts[k]?.w ?? 0).toFixed(1)}</b><span className="muted mono">({hlData?.counts[k]?.r ?? 0})</span></span>)}
+          {hl.length > 1 && <span className="hl-chip"><b>Total {Object.values(hlData?.counts ?? {}).reduce((t, c) => t + c.w, 0).toFixed(1)}</b><span className="muted mono">({Object.values(hlData?.counts ?? {}).reduce((t, c) => t + c.r, 0)})</span></span>}
           <button className="small" onClick={() => app.set({ highlight: null })}>Clear highlight</button>
         </div>
       )}

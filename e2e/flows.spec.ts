@@ -279,8 +279,24 @@ test('edit a seat range in the matrix, then colour a bucket / sub-bucket from th
   // a sub-bucket row too (shift adds it)
   const sub = page.locator('details:has-text("Flop Drill buckets") tr.clickable.sub').first();
   await sub.click({ modifiers: ['Shift'] });
+  // totals, subtotals, select-all / deselect-all
+  expect(await page.locator('tr.tot').count()).toBeGreaterThanOrEqual(2);
+  expect(await page.locator('tr.subtot').count()).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Select all sub-buckets' }).first().click();
+  const sel = page.locator('.sel-sum').first();
+  await expect(sel).toContainText('Selected');
+  const nSel = await page.locator('details:has-text("Flop Drill buckets") tr.sub.hl-on').count();
+  expect(nSel).toBe(await page.locator('details:has-text("Flop Drill buckets")').first().locator('tr.sub').count());
+  await page.getByRole('button', { name: 'Deselect all', exact: true }).first().click();
+  await expect(page.locator('.sel-sum')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Select all buckets' }).nth(1).click();
+  expect(await page.locator('details:has-text("Flop Drill buckets") tr.clickable:not(.sub).hl-on').count()).toBe(6);
+  await page.getByRole('button', { name: 'Deselect all', exact: true }).first().click();
+  await page.locator('details:has-text("Flop Drill buckets") tr.clickable:not(.sub)').nth(0).locator('input[type=checkbox]').check();
+  await page.locator('details:has-text("Flop Drill buckets") tr.clickable.sub').first().locator('input[type=checkbox]').check();
   if (mobile) await mtab.click();
   await expect(mp.getByRole('button', { name: 'Clear highlight' })).toBeVisible();
+  await expect(mp.locator('.hl-chip', { hasText: 'Total' })).toBeVisible();
   expect(await mp.locator('.matrix .cell.matched').count()).toBeGreaterThan(0);
   expect(await mp.locator('.matrix .cell.hl-off').count()).toBeGreaterThan(100);
   await page.screenshot({ path: `test-results/shots/${test.info().project.name}-highlight.png`, fullPage: !mobile });

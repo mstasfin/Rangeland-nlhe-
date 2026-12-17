@@ -23,6 +23,7 @@ export function BucketsTab() {
     const keys = add ? (cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k]) : cur.length === 1 && cur[0] === k ? [] : [k];
     app.set({ highlight: keys.length ? { pos, keys } : null, viewPos: pos });
   };
+  const setKeys = (pos: string, keys: string[]) => app.set({ highlight: keys.length ? { pos, keys } : null, viewPos: pos });
   const data = useMemo(() => {
     if (snap.board.length < 3) return null;
     const ctx = boardContext(snap.board);
@@ -43,58 +44,91 @@ export function BucketsTab() {
       // Flop Drill buckets / sub-buckets: weighted and raw counts per highlight key
       const drill = drillAll(snap.board)!;
       const dw: Record<string, number> = {}, dr: Record<string, number> = {};
-      let dtot = 0;
+      let dtot = 0, draw = 0;
       for (let i = 0; i < NUM_COMBOS; i++) {
         const w = snap.ranges[p][i];
         if (!mask[i] || !(w > 0) || !drill[i]) continue;
-        dtot += w;
+        dtot += w; draw++;
         for (let pi = 0; pi < 6; pi++) for (const k of [`p:${pi}`, ...drillChildren(pi)]) if (drillMatches(drill[i], k)) { dw[k] = (dw[k] ?? 0) + w; dr[k] = (dr[k] ?? 0) + 1; }
       }
-      return { p, sum, nutShare: tot ? nut / tot : 0, top10: tot ? top10 / tot : 0, nutW: nut, top10W: top10, dw, dr, dtot };
+      return { p, sum, nutShare: tot ? nut / tot : 0, top10: tot ? top10 / tot : 0, nutW: nut, top10W: top10, dw, dr, dtot, draw, mask, assign, drill };
     });
   }, [snap, session, opts, players.join()]);
   if (!data) return <div className="muted">Six-bucket classification starts on the flop. Deal a flop to see CPFS / Thick / Thin / SDV / Draws / Air.</div>;
   return (
     <div className="col">
-      {data.map((d) => (
+      {data.map((d) => {
+        const keysOn = app.highlight && app.highlight.pos === d.p ? app.highlight.keys : [];
+        const selW = (() => { let w = 0, r = 0; if (!keysOn.length) return null; for (let i = 0; i < NUM_COMBOS; i++) { const wt = snap.ranges[d.p][i]; if (!d.mask[i] || !(wt > 0)) continue; if (keysOn.some((k) => (k.startsWith('e:') ? d.assign[i]?.bucket === k.slice(2) : drillMatches(d.drill[i], k)))) { w += wt; r++; } } return { w, r }; })();
+        const engineKeys = BUCKETS.map((b) => `e:${b}`);
+        const drillParents = DRILL_PARENTS.map((_, i) => `p:${i}`);
+        const drillSubs = DRILL_PARENTS.flatMap((_, i) => drillChildren(i).filter((k) => d.dr[k]));
+        const cb = (k: string) => (
+          <input type="checkbox" checked={isOn(d.p, k)} onClick={(e) => e.stopPropagation()} onChange={() => toggle(d.p, k, true)} aria-label={`Select ${hlName(k)} for ${d.p}`} />
+        );
+        const tools = (all: string[], label: string) => (
+          <span className="row" style={{ gap: 4 }}>
+            <button className="small" onClick={() => setKeys(d.p, [...new Set([...keysOn, ...all])])}>Select all {label}</button>
+            <button className="small" disabled={!all.some((k) => keysOn.includes(k))} onClick={() => setKeys(d.p, keysOn.filter((k) => !all.includes(k)))}>Deselect {label}</button>
+          </span>
+        );
+        const totalRow = (w: number, r: number, label = 'Total') => <tr className="tot"><td colSpan={2}>{label}</td><td className="num">{num(w, 1)}</td><td className="num">{r}</td><td className="num">{pct(1)}</td></tr>;
+        return (
         <div key={d.p} className="col">
-          <b>{d.p}{session.seats.find((s) => s.position === d.p)?.isHero ? ' (hero)' : ''}</b>
+          <div className="row">
+            <b>{d.p}{session.seats.find((s) => s.position === d.p)?.isHero ? ' (hero)' : ''}</b>
+            <span className="spacer" />
+            <button className="small" disabled={!keysOn.length} onClick={() => setKeys(d.p, [])}>Deselect all</button>
+          </div>
           <BucketBar shares={d.sum.weighted} />
+          <div className="row"><span className="small muted">Engine buckets</span><span className="spacer" />{tools(engineKeys, 'buckets')}</div>
           <table className="t">
-            <thead><tr><th>Bucket</th><th className="num">Weighted</th><th className="num">Raw</th><th className="num">Share</th></tr></thead>
-            <tbody>{BUCKETS.map((b) => <tr key={b} className={`clickable ${isOn(d.p, `e:${b}`) ? 'hl-on' : ''}`} onClick={(e) => toggle(d.p, `e:${b}`, e.shiftKey || e.ctrlKey || e.metaKey)} title="Click to colour these combos in the matrix (Shift/Ctrl-click adds)"><td><i className={`bg-${b}`} style={{ display: 'inline-block', width: 10, height: 10, marginRight: 4 }} />{BUCKET_LONG[b]}</td><td className="num">{num(d.sum.weighted[b], 1)}</td><td className="num">{d.sum.raw[b]}</td><td className="num">{pct(d.sum.total ? d.sum.weighted[b] / d.sum.total : 0)}</td></tr>)}</tbody>
+            <thead><tr><th style={{ width: 24 }} /><th>Bucket</th><th className="num">Weighted</th><th className="num">Raw</th><th className="num">Share</th></tr></thead>
+            <tbody>
+              {BUCKETS.map((b) => <tr key={b} className={`clickable ${isOn(d.p, `e:${b}`) ? 'hl-on' : ''}`} onClick={(e) => toggle(d.p, `e:${b}`, e.shiftKey || e.ctrlKey || e.metaKey)} title="Click to colour only these combos in the matrix; tick the boxes (or Shift/Ctrl-click) to combine"><td>{cb(`e:${b}`)}</td><td><i className={`bg-${b}`} style={{ display: 'inline-block', width: 10, height: 10, marginRight: 4 }} />{BUCKET_LONG[b]}</td><td className="num">{num(d.sum.weighted[b], 1)}</td><td className="num">{d.sum.raw[b]}</td><td className="num">{pct(d.sum.total ? d.sum.weighted[b] / d.sum.total : 0)}</td></tr>)}
+              {totalRow(d.sum.total, BUCKETS.reduce((t, b) => t + d.sum.raw[b], 0))}
+            </tbody>
           </table>
           <details open>
             <summary>Flop Drill buckets &amp; sub-buckets</summary>
+            <div className="row" style={{ margin: '4px 0' }}>{tools(drillParents, 'buckets')}{tools(drillSubs, 'sub-buckets')}</div>
             <table className="t">
-              <thead><tr><th>Bucket / sub-bucket</th><th className="num">Weighted</th><th className="num">Raw</th><th className="num">Share</th></tr></thead>
+              <thead><tr><th style={{ width: 24 }} /><th>Bucket / sub-bucket</th><th className="num">Weighted</th><th className="num">Raw</th><th className="num">Share</th></tr></thead>
               <tbody>
                 {DRILL_PARENTS.flatMap((name, pi) => {
                   const pk = `p:${pi}`;
+                  const kids = drillChildren(pi).filter((k) => d.dr[k]);
                   const row = (k: string, label: string, sub: boolean, title: string) => (
                     <tr key={k} className={`clickable ${sub ? 'sub' : ''} ${isOn(d.p, k) ? 'hl-on' : ''}`} onClick={(e) => toggle(d.p, k, e.shiftKey || e.ctrlKey || e.metaKey)} title={title}>
-                      <td><i style={{ display: 'inline-block', width: 10, height: 10, marginRight: 4, borderRadius: 2, background: hlColor(k) }} />{sub ? label : <b>{label}</b>}</td>
+                      <td>{cb(k)}</td>
+                      <td><i style={{ display: 'inline-block', width: 10, height: 10, marginRight: 4, borderRadius: 2, background: hlColor(k) }} />{sub ? label : <b>{label}</b>}
+                        {!sub && kids.length > 1 && <button className="small" style={{ marginLeft: 6, minHeight: 0, padding: '0 5px' }} onClick={(e) => { e.stopPropagation(); const allOn = kids.every((x) => keysOn.includes(x)); setKeys(d.p, allOn ? keysOn.filter((x) => !kids.includes(x)) : [...new Set([...keysOn, ...kids])]); }} title={`Select or deselect all ${name} sub-buckets at once`}>{kids.every((x) => keysOn.includes(x)) ? 'deselect subs' : 'all subs'}</button>}
+                      </td>
                       <td className="num">{num(d.dw[k] ?? 0, 1)}</td><td className="num">{d.dr[k] ?? 0}</td><td className="num">{pct(d.dtot ? (d.dw[k] ?? 0) / d.dtot : 0)}</td>
                     </tr>
                   );
                   return [
-                    row(pk, name, false, 'Click to colour these combos in the matrix (Shift/Ctrl-click adds)'),
-                    ...drillChildren(pi).filter((k) => d.dr[k]).map((k) => row(k, hlName(k).split(' · ')[1], true, k.startsWith('l:') ? DRILL_LEAF_NOTES[Number(k.slice(2))] : k.startsWith('t:') ? `CPFS tier: ${CPFS_TIER_NOTES[Number(k.slice(2))]}` : 'Thick value type')),
+                    row(pk, name, false, 'Click to colour only these combos in the matrix; tick the boxes (or Shift/Ctrl-click) to combine'),
+                    ...kids.map((k) => row(k, hlName(k).split(' · ')[1], true, k.startsWith('l:') ? DRILL_LEAF_NOTES[Number(k.slice(2))] : k.startsWith('t:') ? `CPFS tier: ${CPFS_TIER_NOTES[Number(k.slice(2))]}` : 'Thick value type')),
+                    ...(kids.length ? [<tr key={`st-${pi}`} className="subtot"><td /><td>Subtotal {name}</td><td className="num">{num(kids.reduce((t, k) => t + (d.dw[k] ?? 0), 0), 1)}</td><td className="num">{kids.reduce((t, k) => t + (d.dr[k] ?? 0), 0)}</td><td className="num">{pct(d.dtot ? kids.reduce((t, k) => t + (d.dw[k] ?? 0), 0) / d.dtot : 0)}</td></tr>] : []),
                   ];
                 })}
+                {totalRow(d.dtot, d.draw)}
               </tbody>
             </table>
             <div className="small muted">The drill's rules for any two cards on this board (same as the Flop Bucket Drill). The engine buckets above grade hands against the opponent's range, so the two can differ.</div>
           </details>
+          {selW && <div className="small sel-sum">Selected ({keysOn.length} row{keysOn.length > 1 ? 's' : ''}, each combo counted once): <b>{num(selW.w, 1)}</b> weighted · <b>{selW.r}</b> raw · <b>{pct(d.sum.total ? selW.w / d.sum.total : 0)}</b> of {d.p}'s range</div>}
           <div className="small">Nut share: <b>{pct(d.nutShare)}</b> ({num(d.nutW, 1)}w) · Top-10%-strength share: <b>{pct(d.top10)}</b> ({num(d.top10W, 1)}w)</div>
         </div>
-      ))}
+        );
+      })}
       {data.length === 2 && (
         <div className="notice info small">
           Nut advantage (current nuts / top-10% holdings, weighted share): {data[0].p} {pct(data[0].top10)} vs {data[1].p} {pct(data[1].top10)} → {data[0].top10 > data[1].top10 ? data[0].p : data[1].p} has the stronger top end. For overall range advantage run “Equity → Range vs range”.
         </div>
       )}
-      <div className="muted small">Click a bucket row to filter the matrix to it. Each combo has exactly one primary bucket; tags overlap. Bucket rules depend on board, SPR, the opposing range and the opponent's calling tendency; thresholds are editable in Settings; individual combos can be overridden in the inspector.</div>
+      <div className="muted small">Click a bucket row to colour its combos in the matrix; tick boxes, Shift/Ctrl-click or the Select-all buttons to combine several. Each combo has exactly one primary bucket; tags overlap. Bucket rules depend on board, SPR, the opposing range and the opponent's calling tendency; thresholds are editable in Settings; individual combos can be overridden in the inspector.</div>
     </div>
   );
 }
