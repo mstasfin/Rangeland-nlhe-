@@ -5,6 +5,8 @@ import { bucketsAt, maskFor } from '../../engine/session';
 import { summarizeBuckets, BUCKETS, BUCKET_LONG } from '../../engine/buckets';
 import { categoryCounts, CATEGORY_KEY_LABELS, compositionShift, explainBlockers, counterfactualBlockers, listBlockedCombos } from '../../engine/blockers';
 import { boardContext } from '../../engine/handinfo';
+import { drillAll, drillMatches, DRILL_PARENTS, DRILL_LEAF_NOTES, CPFS_TIER_NOTES } from '../../engine/drillBuckets';
+import { hlColor, hlName, drillChildren } from '../drillColors';
 import { NUM_COMBOS } from '../../engine/combos';
 import { parseCards, Card } from '../../engine/cards';
 import { BucketBar, CardText, pct, num } from '../common';
@@ -14,6 +16,13 @@ export function BucketsTab() {
   const ws = useWS();
   const { snap, session, opts } = ws;
   const players = Object.keys(snap.ranges).filter((p) => !snap.folded[p]);
+  const isOn = (pos: string, k: string) => !!app.highlight && app.highlight.pos === pos && app.highlight.keys.includes(k);
+  /** click: colour only this bucket; shift/ctrl-click: add or remove it; click again: clear */
+  const toggle = (pos: string, k: string, add: boolean) => {
+    const cur = app.highlight && app.highlight.pos === pos ? app.highlight.keys : [];
+    const keys = add ? (cur.includes(k) ? cur.filter((x) => x !== k) : [...cur, k]) : cur.length === 1 && cur[0] === k ? [] : [k];
+    app.set({ highlight: keys.length ? { pos, keys } : null, viewPos: pos });
+  };
   const data = useMemo(() => {
     if (snap.board.length < 3) return null;
     const ctx = boardContext(snap.board);
@@ -31,7 +40,17 @@ export function BucketsTab() {
         if (ctx.scores[i] === ctx.nutScore) nut += w;
         if (ctx.rawStrength[i] >= 0.9) top10 += w;
       }
-      return { p, sum, nutShare: tot ? nut / tot : 0, top10: tot ? top10 / tot : 0, nutW: nut, top10W: top10 };
+      // Flop Drill buckets / sub-buckets: weighted and raw counts per highlight key
+      const drill = drillAll(snap.board)!;
+      const dw: Record<string, number> = {}, dr: Record<string, number> = {};
+      let dtot = 0;
+      for (let i = 0; i < NUM_COMBOS; i++) {
+        const w = snap.ranges[p][i];
+        if (!mask[i] || !(w > 0) || !drill[i]) continue;
+        dtot += w;
+        for (let pi = 0; pi < 6; pi++) for (const k of [`p:${pi}`, ...drillChildren(pi)]) if (drillMatches(drill[i], k)) { dw[k] = (dw[k] ?? 0) + w; dr[k] = (dr[k] ?? 0) + 1; }
+      }
+      return { p, sum, nutShare: tot ? nut / tot : 0, top10: tot ? top10 / tot : 0, nutW: nut, top10W: top10, dw, dr, dtot };
     });
   }, [snap, session, opts, players.join()]);
   if (!data) return <div className="muted">Six-bucket classification starts on the flop. Deal a flop to see CPFS / Thick / Thin / SDV / Draws / Air.</div>;
@@ -43,8 +62,30 @@ export function BucketsTab() {
           <BucketBar shares={d.sum.weighted} />
           <table className="t">
             <thead><tr><th>Bucket</th><th className="num">Weighted</th><th className="num">Raw</th><th className="num">Share</th></tr></thead>
-            <tbody>{BUCKETS.map((b) => <tr key={b} className="clickable" onClick={() => app.set({ filter: { op: 'pred', pred: { p: 'bucket', bucket: b } }, viewPos: d.p })}><td><i className={`bg-${b}`} style={{ display: 'inline-block', width: 10, height: 10, marginRight: 4 }} />{BUCKET_LONG[b]}</td><td className="num">{num(d.sum.weighted[b], 1)}</td><td className="num">{d.sum.raw[b]}</td><td className="num">{pct(d.sum.total ? d.sum.weighted[b] / d.sum.total : 0)}</td></tr>)}</tbody>
+            <tbody>{BUCKETS.map((b) => <tr key={b} className={`clickable ${isOn(d.p, `e:${b}`) ? 'hl-on' : ''}`} onClick={(e) => toggle(d.p, `e:${b}`, e.shiftKey || e.ctrlKey || e.metaKey)} title="Click to colour these combos in the matrix (Shift/Ctrl-click adds)"><td><i className={`bg-${b}`} style={{ display: 'inline-block', width: 10, height: 10, marginRight: 4 }} />{BUCKET_LONG[b]}</td><td className="num">{num(d.sum.weighted[b], 1)}</td><td className="num">{d.sum.raw[b]}</td><td className="num">{pct(d.sum.total ? d.sum.weighted[b] / d.sum.total : 0)}</td></tr>)}</tbody>
           </table>
+          <details open>
+            <summary>Flop Drill buckets &amp; sub-buckets</summary>
+            <table className="t">
+              <thead><tr><th>Bucket / sub-bucket</th><th className="num">Weighted</th><th className="num">Raw</th><th className="num">Share</th></tr></thead>
+              <tbody>
+                {DRILL_PARENTS.flatMap((name, pi) => {
+                  const pk = `p:${pi}`;
+                  const row = (k: string, label: string, sub: boolean, title: string) => (
+                    <tr key={k} className={`clickable ${sub ? 'sub' : ''} ${isOn(d.p, k) ? 'hl-on' : ''}`} onClick={(e) => toggle(d.p, k, e.shiftKey || e.ctrlKey || e.metaKey)} title={title}>
+                      <td><i style={{ display: 'inline-block', width: 10, height: 10, marginRight: 4, borderRadius: 2, background: hlColor(k) }} />{sub ? label : <b>{label}</b>}</td>
+                      <td className="num">{num(d.dw[k] ?? 0, 1)}</td><td className="num">{d.dr[k] ?? 0}</td><td className="num">{pct(d.dtot ? (d.dw[k] ?? 0) / d.dtot : 0)}</td>
+                    </tr>
+                  );
+                  return [
+                    row(pk, name, false, 'Click to colour these combos in the matrix (Shift/Ctrl-click adds)'),
+                    ...drillChildren(pi).filter((k) => d.dr[k]).map((k) => row(k, hlName(k).split(' · ')[1], true, k.startsWith('l:') ? DRILL_LEAF_NOTES[Number(k.slice(2))] : k.startsWith('t:') ? `CPFS tier: ${CPFS_TIER_NOTES[Number(k.slice(2))]}` : 'Thick value type')),
+                  ];
+                })}
+              </tbody>
+            </table>
+            <div className="small muted">The drill's rules for any two cards on this board (same as the Flop Bucket Drill). The engine buckets above grade hands against the opponent's range, so the two can differ.</div>
+          </details>
           <div className="small">Nut share: <b>{pct(d.nutShare)}</b> ({num(d.nutW, 1)}w) · Top-10%-strength share: <b>{pct(d.top10)}</b> ({num(d.top10W, 1)}w)</div>
         </div>
       ))}

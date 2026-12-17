@@ -35,6 +35,8 @@ export interface MatrixProps {
   history?: { idx: number; label: string; street: string; weights: Float64Array }[];
   historyIdx?: number;
   onJump?: (idx: number) => void;
+  /** highlight: a colour per combo (null = not highlighted, drawn dimmed) */
+  comboColor?: (string | null)[] | null;
 }
 
 /** bucket colour classes, in the same order as the drill's 6 parents */
@@ -61,9 +63,10 @@ export function RangeMatrix(p: MatrixProps) {
         sum += p.weights[id];
         if (p.filterMatch?.[id]) matched++;
       }
-      return { cls, name, ids, possible, avg: possible ? sum / possible : 0, matched };
+      const hl = p.comboColor ? ids.some((id) => p.comboColor![id] && (!p.mask || p.mask[id])) : false;
+      return { cls, name, ids, possible, avg: possible ? sum / possible : 0, matched, hl };
     });
-  }, [p.weights, p.mask, p.filterMatch]);
+  }, [p.weights, p.mask, p.filterMatch, p.comboColor]);
 
   const selSet = new Set(p.selected);
 
@@ -107,7 +110,7 @@ export function RangeMatrix(p: MatrixProps) {
         {cells.map((c) => {
           const imp = c.possible === 0;
           const hidden = p.filterMatch && p.hideFiltered && c.matched === 0;
-          const cls = `cell ${imp ? 'impossible' : ''} ${hidden ? 'hidden-f' : ''} ${p.filterMatch && c.matched > 0 ? 'matched' : ''} ${selSet.has(c.cls) ? 'sel' : ''} ${classKind(c.cls) === 'pair' ? 'pair' : ''}`;
+          const cls = `cell ${imp ? 'impossible' : ''} ${hidden ? 'hidden-f' : ''} ${(p.filterMatch && c.matched > 0) || c.hl ? 'matched' : ''} ${p.comboColor && !c.hl ? 'hl-off' : ''} ${selSet.has(c.cls) ? 'sel' : ''} ${classKind(c.cls) === 'pair' ? 'pair' : ''}`;
           return (
             <div key={c.cls} className={cls} data-cls={c.cls} title={`${c.name}: ${c.possible}/${c.ids.length} combos possible, avg weight ${(c.avg * 100).toFixed(1)}%`}>
               <span className="lbl">{c.name}</span>
@@ -272,6 +275,17 @@ export function ComboPopup(p: MatrixProps & { cls: number; onNav: (cls: number) 
 
 function CellFill(p: MatrixProps & { ids: number[] }) {
   const { ids, mask, weights, mode } = p;
+  if (p.comboColor) {
+    return (
+      <div className="segs">
+        {ids.map((id) => {
+          const possible = !mask || mask[id];
+          const col = possible ? p.comboColor![id] : null;
+          return <i key={id} style={{ height: `${(possible ? Math.max(col ? 0.12 : 0, weights[id]) : 0) * 100}%`, background: col ?? 'var(--fill)', opacity: col ? 0.95 : 0.12 }} />;
+        })}
+      </div>
+    );
+  }
   if (mode === 'bucket' && p.assignments) {
     const by: Record<string, number> = {};
     let n = 0;

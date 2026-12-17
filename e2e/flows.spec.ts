@@ -233,3 +233,58 @@ test('matrix cell pop-up shows the combos, with prev/next', async ({ page }) => 
   await page.screenshot({ path: `test-results/shots/${test.info().project.name}-combo-popup-flop.png` });
   expect(errors).toEqual([]);
 });
+
+test('edit a seat range in the matrix, then colour a bucket / sub-bucket from the Buckets tab', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/');
+  await nav(page, 'Dashboard');
+  await page.getByRole('button', { name: /New hand/ }).first().click();
+  await page.locator('.modal').getByRole('button', { name: /^Create/ }).click();
+  const mtab = page.locator('.ws-mobile-tabs').getByRole('button', { name: /^Matrix/ });
+  const mobile = await mtab.isVisible();
+  if (mobile) await mtab.click();
+  const mp = page.locator('[data-mpanel~="matrix"]').first();
+  // every in-hand seat has a tab; edit the BB range
+  await mp.getByRole('button', { name: /^BB/ }).first().click();
+  await mp.getByRole('button', { name: 'Edit BB range' }).click();
+  await mp.getByRole('button', { name: 'Clear', exact: true }).click();
+  await mp.getByLabel('Range notation').fill('QQ+,AKs,JTs');
+  await mp.getByRole('button', { name: 'Set as starting range' }).click();
+  await expect(mp.locator('.stat').first()).toContainText('26');
+  // paint: clicking AA (in range) erases it in the editor
+  await mp.getByRole('button', { name: 'Edit BB range' }).click();
+  await mp.locator('.matrix .cell[data-cls="0"]').click();
+  await mp.getByRole('button', { name: 'Set as starting range' }).click();
+  await expect(mp.locator('.stat').first()).toContainText('20');
+
+  // open, call, flop
+  if (mobile) await page.locator('.ws-mobile-tabs').getByRole('button', { name: /^Board/ }).click();
+  const board = page.locator('[data-mpanel~="board"]').first();
+  await board.getByRole('button', { name: /^3x/ }).click();
+  await board.getByRole('button', { name: /^Call/ }).click();
+  await board.getByRole('button', { name: 'Random flop', exact: true }).click();
+  await board.getByText('BB to act').waitFor();
+
+  // Buckets tab: click the first drill parent row that has combos
+  if (mobile) await page.locator('.ws-mobile-tabs').getByRole('button', { name: /^Tools/ }).click();
+  await page.getByRole('button', { name: 'Buckets', exact: true }).first().click();
+  const drillRows = page.locator('details:has-text("Flop Drill buckets") tr.clickable:not(.sub)');
+  const n = await drillRows.count();
+  let clicked = false;
+  for (let i = 0; i < n && !clicked; i++) {
+    const raw = await drillRows.nth(i).locator('td').nth(2).innerText();
+    if (raw.trim() !== '0') { await drillRows.nth(i).click(); clicked = true; }
+  }
+  expect(clicked).toBe(true);
+  // a sub-bucket row too (shift adds it)
+  const sub = page.locator('details:has-text("Flop Drill buckets") tr.clickable.sub').first();
+  await sub.click({ modifiers: ['Shift'] });
+  if (mobile) await mtab.click();
+  await expect(mp.getByRole('button', { name: 'Clear highlight' })).toBeVisible();
+  expect(await mp.locator('.matrix .cell.matched').count()).toBeGreaterThan(0);
+  expect(await mp.locator('.matrix .cell.hl-off').count()).toBeGreaterThan(100);
+  await page.screenshot({ path: `test-results/shots/${test.info().project.name}-highlight.png`, fullPage: !mobile });
+  await mp.getByRole('button', { name: 'Clear highlight' }).click();
+  await expect(mp.locator('.matrix .cell.hl-off')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

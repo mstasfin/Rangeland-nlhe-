@@ -61,6 +61,8 @@ interface State {
   viewPos: string | null;
   selClasses: number[];
   selCombo: number | null;
+  /** bucket / sub-bucket highlight in the matrix for one position (keys: see drillMatches) */
+  highlight: { pos: string; keys: string[] } | null;
   colorMode: ColorMode;
   filter: FilterExpr | null;
   hideFiltered: boolean;
@@ -117,6 +119,7 @@ export const useApp = create<State>((set, get) => ({
   viewPos: null,
   selClasses: [],
   selCombo: null,
+  highlight: null,
   colorMode: 'weight',
   filter: null,
   hideFiltered: false,
@@ -171,7 +174,7 @@ export const useApp = create<State>((set, get) => ({
     safe(db.setKV('settings', settings));
   },
   openSession: (s) => {
-    set({ session: s, past: [], future: [], cursor: null, selClasses: [], selCombo: null, selectedEvent: null, filter: null, viewPos: s.seats.find((x) => x.inHand && !x.isHero)?.position ?? null, screen: 'workspace' });
+    set({ session: s, past: [], future: [], cursor: null, selClasses: [], selCombo: null, selectedEvent: null, filter: null, highlight: null, viewPos: s.seats.find((x) => x.inHand && !x.isHero)?.position ?? null, screen: 'workspace' });
     safe(db.setKV('activeSession', s.id));
     safe(db.setKV('screen', 'workspace'));
     safe(db.saveSession(s));

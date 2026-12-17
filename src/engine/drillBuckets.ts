@@ -216,3 +216,29 @@ export function drillBucket(combo: number, board: Card[]): DrillBucket | null {
   if (res.parent === 1) res.thick = thickType(b, combo);
   return res;
 }
+
+const allCache = new Map<string, (DrillBucket | null)[]>();
+/** Drill buckets for all 1,326 combos on a board (null = a hole card is on the board). Cached per board. */
+export function drillAll(board: Card[]): (DrillBucket | null)[] | null {
+  if (board.length < 3) return null;
+  const key = board.join(',');
+  let a = allCache.get(key);
+  if (!a) {
+    a = Array.from({ length: NUM_COMBOS }, (_, i) => drillBucket(i, board));
+    if (allCache.size > 20) allCache.clear();
+    allCache.set(key, a);
+  }
+  return a;
+}
+
+/** Highlight keys: e:<engine bucket>, p:<parent>, l:<leaf>, t:<CPFS tier>, k:<Thick type> */
+export function drillMatches(d: DrillBucket | null, key: string): boolean {
+  if (!d) return false;
+  const [k, v] = key.split(':');
+  const n = Number(v);
+  if (k === 'p') return d.parent === n;
+  if (k === 'l') return d.leaf === n;
+  if (k === 't') return d.parent === 0 && d.tier?.t === n;
+  if (k === 'k') return d.parent === 1 && d.thick === n;
+  return false;
+}

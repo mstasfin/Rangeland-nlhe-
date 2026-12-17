@@ -1,11 +1,13 @@
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { uiConfirm, uiPrompt } from '../dialogs';
 import { useApp, ColorMode } from '../../store/app';
 import { useWS } from './context';
 import { RangeMatrix, MatrixLegend } from '../RangeMatrix';
 import { rangeStats, effectiveWeights, totalWeight } from '../../engine/range';
 import { CLASS_COMBOS, CLASS_NAMES } from '../../engine/combos';
-import { rangeToNotation } from '../../engine/parser';
+import { rangeToNotation, tryParseRange } from '../../engine/parser';
+import { drillAll, drillMatches } from '../../engine/drillBuckets';
+import { hlColor, hlName } from '../drillColors';
 import { evId, uid } from '../../engine/factory';
 import { Tip, pct } from '../common';
 
@@ -35,6 +37,52 @@ export function MatrixPanel() {
     ws.insertEvent({ id: evId(), kind: 'rangeEdit', position: ws.pos, factor: selCombos.map((i) => [i, factor]), reason });
   };
   const isHero = ws.session.seats.find((s) => s.position === ws.pos)?.isHero;
+  // ---- bucket / sub-bucket highlight (set from the Buckets tab) ----
+  const hl = app.highlight && app.highlight.pos === ws.pos && app.highlight.keys.length ? app.highlight.keys : null;
+  const comboColor = useMemo(() => {
+    if (!hl) return null;
+    const drill = drillAll(ws.snap.board);
+    const out: (string | null)[] = new Array(1326).fill(null);
+    // a sub-bucket's own colour wins over its parent's when both are highlighted
+    const order = [...hl].sort((a, b) => Number(a.startsWith('p:') || a.startsWith('e:')) - Number(b.startsWith('p:') || b.startsWith('e:')));
+    for (let i = 0; i < 1326; i++) {
+      if (!ws.mask[i]) continue;
+      for (const k of order) {
+        const hit = k.startsWith('e:') ? ws.assignments?.[i]?.bucket === k.slice(2) : drillMatches(drill?.[i] ?? null, k);
+        if (hit) { out[i] = hlColor(k); break; }
+      }
+    }
+    return out;
+  }, [hl?.join(), ws.snap.board, ws.mask, ws.assignments]); // eslint-disable-line react-hooks/exhaustive-deps
+  // ---- range editor for the selected seat ----
+  const [draft, setDraft] = useState<Float64Array | null>(null);
+  const [brush, setBrush] = useState(1);
+  const [draftText, setDraftText] = useState('');
+  const erase = useRef(false);
+  const editing = draft !== null;
+  const startEdit = () => { setDraft(new Float64Array(ws.weights)); setDraftText(rangeToNotation(ws.weights)); app.set({ selClasses: [], selCombo: null }); };
+  const setD = (w: Float64Array) => { setDraft(w); setDraftText(rangeToNotation(w)); };
+  const paintDraft = (cls: number, start: boolean) => {
+    if (!draft) return;
+    if (start) erase.current = brush > 0 && CLASS_COMBOS[cls].every((id) => Math.abs(draft[id] - brush) < 1e-9);
+    const w = new Float64Array(draft);
+    for (const id of CLASS_COMBOS[cls]) w[id] = erase.current ? 0 : brush;
+    setD(w);
+  };
+  const parsedDraft = draftText.trim() ? tryParseRange(draftText) : null;
+  const atStart = ws.idx === 0;
+  const saveStart = () => {
+    if (!draft) return;
+    const note = rangeToNotation(draft);
+    app.updateSession((x) => { x.startingRanges = { ...x.startingRanges, [ws.pos]: note }; return x; });
+    setDraft(null);
+    app.notify(`${ws.pos} starting range set`);
+  };
+  const saveHere = () => {
+    if (!draft) return;
+    ws.insertEvent({ id: evId(), kind: 'setRange', position: ws.pos, notation: rangeToNotation(draft), reason: 'Range set by hand in the matrix editor' });
+    setDraft(null);
+  };
   return (
     <div className="col">
       <div className="row">
@@ -49,6 +97,44 @@ export function MatrixPanel() {
           {MODES.map(([m, l], i) => <option key={m} value={m}>{i + 1}. {l}</option>)}
         </select>
       </div>
+      <div className="row">
+        {!editing && <button className="primary small" onClick={startEdit}>Edit {ws.pos} range</button>}
+        {!editing && ws.session.startingRanges[ws.pos] && <span className="small muted">starting range set · <button className="small" onClick={() => app.updateSession((x) => { const r = { ...x.startingRanges }; delete r[ws.pos]; x.startingRanges = r; return x; })}>reset to all hands</button></span>}
+        {!editing && <span className="small muted">Pick a seat tab above, then edit its range: paint/erase cells, type notation or load from the library.</span>}
+      </div>
+      {editing && (
+        <div className="panel col" style={{ background: 'var(--panel2)' }}>
+          <div className="row">
+            <b>Editing {ws.pos} range</b>
+            <label>Brush</label><input type="range" min={0} max={1} step={0.05} value={brush} onChange={(e) => setBrush(Number(e.target.value))} aria-label="Brush weight" /><span className="mono">{pct(brush, 0)}</span>
+            <Tip text="Click or drag over cells to paint them at the brush weight. Clicking a cell already at the brush weight erases it (drag to erase several)." />
+            <button className="small" onClick={() => setD(new Float64Array(1326).fill(1))}>All hands</button>
+            <button className="small" onClick={() => setD(new Float64Array(1326))}>Clear</button>
+            <select value="" onChange={(e) => { const pr = app.presets.find((x) => x.id === e.target.value); if (pr) { const r = tryParseRange(pr.notation); if (r.ok) setD(r.weights); } }} style={{ maxWidth: 160 }} aria-label="Load from library">
+              <option value="">Load from library…</option>
+              {app.presets.map((pr) => <option key={pr.id} value={pr.id}>{pr.name}</option>)}
+            </select>
+          </div>
+          <div className="row">
+            <input className="grow mono" value={draftText} onChange={(e) => { setDraftText(e.target.value); const r = tryParseRange(e.target.value); if (r.ok) setDraft(r.weights); }} placeholder="e.g. 22+,A2s+,KTs+,AJo+" aria-label="Range notation" />
+          </div>
+          {parsedDraft && !parsedDraft.ok && <span className="err small">{parsedDraft.error}</span>}
+          <div className="row">
+            <span className="small">{rangeStats(draft!, null).weightedCombos.toFixed(1)} combos ({pct(rangeStats(draft!, null).percentOfAllHands)} of hands)</span>
+            <span className="spacer" />
+            <button className={atStart ? 'primary' : ''} onClick={saveStart} title="The range this seat starts the hand with; preflop actions then narrow it">Set as starting range</button>
+            {!atStart && <button className="primary" onClick={saveHere} title="Recorded in the hand history at the current step">Set at this step</button>}
+            <button onClick={() => setDraft(null)}>Cancel</button>
+          </div>
+        </div>
+      )}
+      {hl && (
+        <div className="row">
+          <span className="small muted">Highlighted:</span>
+          {hl.map((k) => <span key={k} className="hl-chip"><i style={{ background: hlColor(k) }} />{hlName(k)}</span>)}
+          <button className="small" onClick={() => app.set({ highlight: null })}>Clear highlight</button>
+        </div>
+      )}
       {isHero && ws.session.mode === 'actual' && <div className="notice info small">This is how the hero's range looks from the opponent's perspective (tracked from hero's actions). It is used as the counter-range for bucketing opponent hands. Hero's real cards are never removed from it.</div>}
       <div className="row">
         <span className="stat"><b>{st.rawCombos}</b><span>raw combos</span></span>
@@ -59,7 +145,11 @@ export function MatrixPanel() {
       </div>
       {app.colorMode === 'equity' && !ws.equity && <div className="notice small">No equity overlay for this step yet: run “Equity → Hand vs range” or “Range vs range” in the Tools panel.</div>}
       {app.colorMode === 'bucket' && !ws.assignments && <div className="notice small">Buckets need a board (flop or later).</div>}
+      {editing ? (
+        <RangeMatrix weights={draft!} mask={null} mode="weight" selected={[]} onSelect={() => {}} onPaint={paintDraft} label={`${ws.pos} range editor`} />
+      ) : (
       <RangeMatrix
+        comboColor={comboColor}
         weights={ws.weights} mask={ws.mask} mode={app.colorMode} assignments={ws.assignments} actionFactor={ws.actionFactor}
         equity={ws.equity?.values} baseMask={ws.baseMask} filterMatch={ws.filterMatch} hideFiltered={app.hideFiltered}
         selected={app.selClasses} onSelect={onSelect} multi={multi} label={`${ws.pos} range`}
@@ -70,6 +160,7 @@ export function MatrixPanel() {
         historyIdx={ws.idx}
         onJump={(k) => app.set({ cursor: k >= ws.snaps.length - 1 ? null : k })}
       />
+      )}
       <MatrixLegend mode={app.colorMode} />
       <div className="row">
         <label><input type="checkbox" checked={multi} onChange={(e) => setMulti(e.target.checked)} /> Multi-select (touch)</label>

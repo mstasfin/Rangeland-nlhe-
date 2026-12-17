@@ -196,3 +196,9 @@ button.die svg { transition: transform .12s; }
 .hist-row .bar { height: 6px; background: var(--cell); border-radius: 3px; overflow: hidden; }
 .hist-row .bar i { display: block; height: 100%; background: var(--fill); }
 @media (width <= 860px) { .hist-row { grid-template-columns: 56px minmax(0, 1fr) 44px; } .hist-row .bar, .hist-row .combos { display: none; } }
+.cell.hl-off .lbl { opacity: .5; }
+.hl-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: 10px; padding: 0 6px; font-size: 13px; }
+.hl-chip i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+tr.hl-on td { background: color-mix(in srgb, var(--sel) 12%, transparent); }
+tr.sub td:first-child { padding-left: 18px; }
+table.t tr.clickable { user-select: none; -webkit-user-select: none; }
