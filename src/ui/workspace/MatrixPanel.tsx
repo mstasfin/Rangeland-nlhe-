@@ -10,7 +10,8 @@ import { rangeStats, effectiveWeights, totalWeight } from '../../engine/range';
 import { CLASS_COMBOS, CLASS_NAMES } from '../../engine/combos';
 import { rangeToNotation, tryParseRange } from '../../engine/parser';
 import { drillAll, drillMatches } from '../../engine/drillBuckets';
-import { hlName, keyColor } from '../drillColors';
+import { hlName, keyColor, hlColor } from '../drillColors';
+import { DRILL_PARENTS } from '../../engine/drillBuckets';
 import { strengthAll, strengthMatches } from '../../engine/strength';
 import { StrengthPanel } from './StrengthPanel';
 import { evId, uid } from '../../engine/factory';
@@ -97,7 +98,25 @@ export function MatrixPanel() {
     }
     return { out, counts };
   }, [hl?.join(), ws.snap.board, ws.mask, ws.assignments, ws.weights]);
-  const comboColor = hlData?.out ?? null; // eslint-disable-line react-hooks/exhaustive-deps
+  // ---- "Buckets" colour mode: every combo in its own sub-bucket colour (parent colours only via a highlight) ----
+  const subData = useMemo(() => {
+    if (app.colorMode !== 'bucket' || hl || ws.snap.board.length < 3) return null;
+    const drill = drillAll(ws.snap.board);
+    if (!drill) return null;
+    const out: (string | null)[] = new Array(1326).fill(null);
+    const counts = new Map<string, { w: number; r: number; parent: number; order: number }>();
+    for (let i = 0; i < 1326; i++) {
+      const d = drill[i];
+      if (!d || !ws.mask[i] || !(ws.weights[i] > 0)) continue;
+      const k = d.tier ? `t:${d.tier.t}` : d.thick !== undefined ? `k:${d.thick}` : `l:${d.leaf}`;
+      out[i] = hlColor(k);
+      const c = counts.get(k) ?? { w: 0, r: 0, parent: d.parent, order: d.parent * 100 + (d.tier?.t ?? d.thick ?? d.leaf) };
+      c.w += ws.weights[i]; c.r++;
+      counts.set(k, c);
+    }
+    return { out, counts: [...counts.entries()].sort((a, b) => a[1].order - b[1].order) };
+  }, [app.colorMode, hl?.join(), ws.snap.board, ws.mask, ws.weights]); // eslint-disable-line react-hooks/exhaustive-deps
+  const comboColor = hlData?.out ?? subData?.out ?? null; // eslint-disable-line react-hooks/exhaustive-deps
   // ---- range editor for the selected seat ----
   const [draft, setDraft] = useState<Float64Array | null>(null);
   const [brush, setBrush] = useState(1);
@@ -202,6 +221,7 @@ export function MatrixPanel() {
       ) : (
       <RangeMatrix
         comboColor={comboColor}
+        hlMarks={!!hlData}
         weights={ws.weights} mask={ws.mask} mode={app.colorMode} assignments={ws.assignments} actionFactor={ws.actionFactor}
         equity={eqValid ? ws.equity?.values : null} baseMask={ws.baseMask} filterMatch={ws.filterMatch} hideFiltered={app.hideFiltered}
         selected={app.selClasses} onSelect={onSelect} multi={multi} label={`${ws.pos} range`}
@@ -213,7 +233,16 @@ export function MatrixPanel() {
         onJump={(k) => app.set({ cursor: k >= ws.snaps.length - 1 ? null : k })}
       />
       )}
-      <MatrixLegend mode={app.colorMode} />
+      {subData ? (
+        <div className="legend sub-legend" data-testid="sub-legend">
+          <span className="muted">Sub-buckets (weighted combos) — click one to show only it; pick a bucket in the Buckets tab to see bucket colours:</span>
+          {subData.counts.map(([k, c]) => (
+            <button key={k} className="hl-chip" onClick={() => app.set({ highlight: { pos: ws.pos, keys: [k] } })} title={hlName(k)}>
+              <i style={{ background: hlColor(k) }} />{DRILL_PARENTS[c.parent]} · {hlName(k).split(' · ').slice(1).join(' · ') || hlName(k)} <b className="mono">{c.w.toFixed(1)}</b>
+            </button>
+          ))}
+        </div>
+      ) : <MatrixLegend mode={app.colorMode} />}
       {!editing && <StrengthPanel />}
       <div className="row">
         <label><input type="checkbox" checked={multi} onChange={(e) => setMulti(e.target.checked)} /> Multi-select (touch)</label>

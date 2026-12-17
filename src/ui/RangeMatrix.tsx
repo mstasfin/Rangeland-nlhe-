@@ -38,6 +38,8 @@ export interface MatrixProps {
   onJump?: (idx: number) => void;
   /** highlight: a colour per combo (null = not highlighted, drawn dimmed) */
   comboColor?: (string | null)[] | null;
+  /** outline / dim cells by comboColor (a highlight); false = colours only (e.g. the sub-bucket colour mode) */
+  hlMarks?: boolean;
 }
 
 /** bucket colour classes, in the same order as the drill's 6 parents */
@@ -117,7 +119,7 @@ export function RangeMatrix(p: MatrixProps) {
         {cells.map((c) => {
           const imp = c.possible === 0;
           const hidden = p.filterMatch && p.hideFiltered && c.matched === 0;
-          const cls = `cell ${imp ? 'impossible' : ''} ${hidden ? 'hidden-f' : ''} ${(p.filterMatch && c.matched > 0) || c.hl ? 'matched' : ''} ${p.comboColor && !c.hl ? 'hl-off' : ''} ${selSet.has(c.cls) ? 'sel' : ''} ${classKind(c.cls) === 'pair' ? 'pair' : ''}`;
+          const cls = `cell ${imp ? 'impossible' : ''} ${hidden ? 'hidden-f' : ''} ${(p.filterMatch && c.matched > 0) || (c.hl && p.hlMarks !== false) ? 'matched' : ''} ${p.comboColor && !c.hl && p.hlMarks !== false ? 'hl-off' : ''} ${c.hl ? 'colored' : ''} ${selSet.has(c.cls) ? 'sel' : ''} ${classKind(c.cls) === 'pair' ? 'pair' : ''}`;
           return (
             <div key={c.cls} className={cls} data-cls={c.cls} data-avail={c.avail} title={`${c.name}: ${c.avail} of ${c.ids.length} combos available (in range and not blocked; ${c.ids.length - c.possible} blocked by known cards) · avg weight ${(c.avg * 100).toFixed(1)}%${c.eq !== null ? ` · avg equity ${(c.eq * 100).toFixed(1)}%` : ''}`}>
               <span className="lbl">{c.name}</span>

@@ -518,3 +518,49 @@ test('hand-strength breakdown under the matrix: filter rows, keep only, next str
   expect(turnRaw).toBeGreaterThan(0);
   expect(errors).toEqual([]);
 });
+
+test('Buckets colour mode paints sub-bucket colours; a bucket picked in the Buckets tab shows only that bucket', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/');
+  await nav(page, 'Dashboard');
+  await page.getByRole('button', { name: /New hand/ }).first().click();
+  await page.locator('.modal').getByRole('button', { name: /^Create/ }).click();
+  const tabs = page.locator('.ws-mobile-tabs');
+  const mtab = tabs.getByRole('button', { name: /^Matrix/ });
+  const mobile = await mtab.isVisible();
+  const board = page.locator('[data-mpanel~="board"]').first();
+  const mp = page.locator('[data-mpanel~="matrix"]').first();
+  await board.getByRole('button', { name: /^3x/ }).click();
+  await board.getByRole('button', { name: /^Call/ }).click();
+  await board.getByRole('button', { name: 'Deal flop' }).click();
+  await page.locator('.modal input').fill('Kh9h4d');
+  await page.locator('.modal').getByRole('button', { name: 'Use text' }).click();
+  const done = page.locator('.modal').getByRole('button', { name: 'Done' });
+  if (await done.count()) await done.click();
+  await board.getByText('BB to act').waitFor();
+  if (mobile) await mtab.click();
+  await mp.getByLabel('Color mode', { exact: true }).selectOption('bucket');
+  // every live combo in its sub-bucket colour, legend lists the sub-buckets, no highlight outlines
+  const legend = mp.getByTestId('sub-legend');
+  await expect(legend).toBeVisible();
+  expect(await legend.locator('.hl-chip').count()).toBeGreaterThan(8);
+  expect(await mp.locator('.matrix .cell.colored').count()).toBeGreaterThan(30);
+  await expect(mp.locator('.matrix .cell.matched')).toHaveCount(0);
+  // pick a bucket in the Buckets tab: only that bucket, in its colour
+  if (mobile) await tabs.getByRole('button', { name: /^Tools/ }).click();
+  await page.getByRole('button', { name: 'Buckets', exact: true }).first().click();
+  await page.locator('details:has-text("Flop Drill buckets") tr.clickable:not(.sub)', { hasText: 'SDV' }).first().click();
+  if (mobile) await mtab.click();
+  await expect(legend).toHaveCount(0);
+  await expect(mp.locator('.hl-chip').first()).toContainText('SDV');
+  const colored = await mp.locator('.matrix .cell.colored').count();
+  expect(colored).toBeGreaterThan(0);
+  expect(colored).toBeLessThan(await mp.locator('.matrix .cell:not(.impossible)').count());
+  // clearing goes back to the sub-bucket view; a legend chip shows just that sub-bucket
+  await mp.getByRole('button', { name: 'Clear highlight' }).click();
+  await expect(legend).toBeVisible();
+  await legend.locator('.hl-chip').first().click();
+  await expect(mp.locator('.hl-chip').first()).not.toContainText('Sub-buckets');
+  await expect(legend).toHaveCount(0);
+  expect(errors).toEqual([]);
+});

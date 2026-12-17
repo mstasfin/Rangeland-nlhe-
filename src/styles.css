@@ -233,9 +233,9 @@ tr.tot td { font-weight: 700; border-top: 2px solid var(--border); }
 
 .drill-sub .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
 /* highlighted / filtered cells: a small backing behind the text so it stays readable on any bucket colour */
-.cell.matched .lbl, .cell.matched .cnt, .cell.matched .w { background: color-mix(in srgb, var(--cell) 80%, transparent); border-radius: 3px; padding: 0 2px; line-height: 1.15; }
-.cell.matched .lbl { top: 1px; left: 1px; }
-.cell.matched .cnt, .cell.matched .w { bottom: 1px; right: 1px; }
+.cell.matched .lbl, .cell.matched .cnt, .cell.matched .w, .cell.colored .lbl, .cell.colored .cnt, .cell.colored .w { background: color-mix(in srgb, var(--cell) 80%, transparent); border-radius: 3px; padding: 0 2px; line-height: 1.15; }
+.cell.matched .lbl, .cell.colored .lbl { top: 1px; left: 1px; }
+.cell.matched .cnt, .cell.matched .w, .cell.colored .cnt, .cell.colored .w { bottom: 1px; right: 1px; }
 /* hand-strength breakdown under the matrix */
 :root { --z-0: #4e79a7; --z-1: #f28e2b; --z-2: #e15759; --z-3: #76b7b2; --z-4: #59a14f; --z-5: #edc948; --z-6: #b07aa1; --z-7: #ff9da7; --z-8: #9c755f; --z-9: #bab0ac; }
 .strength { display: flex; flex-direction: column; gap: 6px; }
@@ -251,3 +251,6 @@ tr.tot td { font-weight: 700; border-top: 2px solid var(--border); }
 .strength .sbar i { position: absolute; left: 0; top: 0; bottom: 0; opacity: .85; }
 .strength .sbar b { position: relative; z-index: 1; font: 600 12px var(--mono); padding-left: 4px; line-height: 18px; text-shadow: 0 0 3px var(--panel); }
 .strength .scnt { text-align: right; font-size: 13px; }
+
+.sub-legend { align-items: center; }
+.sub-legend button.hl-chip { min-height: 0; padding: 1px 7px; background: transparent; }
