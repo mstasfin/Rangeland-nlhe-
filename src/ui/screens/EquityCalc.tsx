@@ -5,7 +5,7 @@ import { runEquity, EquityJob } from '../../workers/client';
 import { EquityPlayer, EquityResult, requiredEquity, breakEvenFoldEquity, evBluff, estimateExactWork } from '../../engine/equity';
 import { parseCards, Card } from '../../engine/cards';
 import { parseRange } from '../../engine/parser';
-import { CardPicker, PlayingCard, pct, Tip } from '../common';
+import { CardPicker, PlayingCard, pct, Tip, DieButton } from '../common';
 
 interface Row { kind: 'hand' | 'range'; text: string }
 
@@ -66,9 +66,11 @@ export function EquityCalc() {
           {rows.length < 6 && <button onClick={() => setRows([...rows, { kind: 'range', text: 'any' }])}>+ Player</button>}
           <span className="muted">Board</span>{[0, 1, 2, 3, 4].map((i) => <PlayingCard key={i} card={board[i] ?? null} size="sm" onClick={() => setPick('board')} />)}
           <button className="small" onClick={() => setBoard([])}>Clear</button>
-          <button className="small" onClick={() => randomBoard(3)} title={app.settings.flopDrawMode === 'deal' ? 'Real deal odds: all 22,100 flops equally likely, skipping known cards' : 'Each of the 1,755 flop classes equally likely'}>Random flop</button>
-          <button className="small" disabled={board.length < 3} onClick={() => randomBoard(4)} title="Uniform over the cards left in the deck">{board.length >= 4 ? 'New turn' : '+ Turn'}</button>
-          <button className="small" disabled={board.length < 4} onClick={() => randomBoard(5)} title="Uniform over the cards left in the deck">{board.length >= 5 ? 'New river' : '+ River'}</button>
+          <span className="dice">
+            <DieButton pips={3} short="flop" label="Random flop" onClick={() => randomBoard(3)} title={app.settings.flopDrawMode === 'deal' ? 'New random flop — real deal odds, all 22,100 flops equally likely, skipping known cards' : 'New random flop — each of the 1,755 flop classes equally likely'} />
+            <DieButton pips={4} short="turn" label="Random turn" onClick={() => randomBoard(4)} title={board.length >= 4 ? 'New random turn (keeps the flop)' : 'Random turn (deals a random flop first if there is none)'} />
+            <DieButton pips={5} short="river" label="Random river" onClick={() => randomBoard(5)} title={board.length >= 5 ? 'New random river (keeps flop and turn)' : 'Random river (fills any missing streets first)'} />
+          </span>
           <span className="muted">Dead</span>{dead.map((c) => <PlayingCard key={c} card={c} size="sm" />)}<button className="small" onClick={() => setPick('dead')}>Edit</button>
         </div>
         <div className="row">

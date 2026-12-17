@@ -39,6 +39,8 @@ export function SettingsScreen() {
             <option value="class">Each of the 1,755 flop classes equally likely</option>
           </select>
           <span className="small muted" style={{ gridColumn: '1 / -1' }}>Used by every “Random flop” button. Real deal odds match the table: a rainbow unpaired class (24 flops) comes up 6× as often as a monotone one (4 flops). Class mode over-samples rare textures (monotone, paired, trips) for study. Turn and river cards are always uniform over the cards left in the deck.</span>
+          <span>Combo pop-up</span>
+          <label><input type="checkbox" checked={s.comboPopup} onChange={(e) => app.setSettings({ comboPopup: e.target.checked })} /> Clicking a range-matrix cell opens a pop-up with its suit combos</label>
           <span>Exact-enumeration limit (work units)</span><input type="number" step={1e6} value={s.exactLimit} onChange={(e) => app.setSettings({ exactLimit: Math.max(1e5, Number(e.target.value)) })} />
         </div>
       </div>

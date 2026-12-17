@@ -49,12 +49,14 @@ export function Workspace() {
   }, [app.filter, weights, mask, assignments, equity, idx, pos, actionFactor, snaps, snap, session, opts]);
 
   const events = activeEvents(session);
-  const insertEvent = (ev: HandEvent) => {
+  const insertEvents = (evs: HandEvent[]) => {
+    if (!evs.length) return;
     const at = snap ? snap.index + 1 : events.length;
-    const next = [...events.slice(0, at), ev, ...events.slice(at)];
+    const next = [...events.slice(0, at), ...evs, ...events.slice(at)];
     app.setEvents(next);
-    app.set({ cursor: at < events.length ? at + 1 : null });
+    app.set({ cursor: at < events.length ? at + evs.length : null });
   };
+  const insertEvent = (ev: HandEvent) => insertEvents([ev]);
   const replaceEvent = (id: string, ev: HandEvent) => app.setEvents(events.map((e) => (e.id === id ? ev : e)));
   const removeEvent = (id: string) => { app.setEvents(events.filter((e) => e.id !== id)); app.set({ cursor: null, selectedEvent: null }); };
   const truncateFrom = (i: number) => { app.setEvents(events.slice(0, i)); app.set({ cursor: null }); };
@@ -63,6 +65,7 @@ export function Workspace() {
     const h = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
+      if (document.querySelector('.modal-back')) return;
       const k = e.key;
       if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) app.redo(); else app.undo(); return; }
       if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'y') { e.preventDefault(); app.redo(); return; }
@@ -89,7 +92,7 @@ export function Workspace() {
   const ctx: WSCtx = {
     session, rep, snaps, idx, snap, atEnd: idx === snaps.length - 1, pos, weights, mask, baseMask, assignments, actionFactor,
     filterMatch, equity: equity && equity.key === `${idx}:${pos}` ? equity : null, setEquity, profiles, opts,
-    insertEvent, replaceEvent, removeEvent, truncateFrom,
+    insertEvent, insertEvents, replaceEvent, removeEvent, truncateFrom,
   };
   const st = rangeStats(weights, mask);
   return (

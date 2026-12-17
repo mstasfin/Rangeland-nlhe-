@@ -322,7 +322,7 @@ export function replay(s: HandSession, opts: ReplayOptions): ReplayResult {
 }
 
 /** Fold players not in the hand while it is their turn (until `until` or a participant is to act). */
-function autoFolds(st: GameState, until?: string): GameState {
+export function autoFolds(st: GameState, until?: string): GameState {
   let g = st;
   let guard = 0;
   while (g.toAct !== null && guard++ < 20) {

@@ -37,7 +37,8 @@ Status as of version 0.1.0. "Verified" means the feature has a unit test, an end
 - **Dashboard.** Saved hands (open, duplicate, export, delete), hand JSON import, new-hand wizard, demo hand.
 - **Hand workspace.**
   - Setup panel: game preset, blinds/ante/straddle, rake fields with a verification checkbox, seats, profiles, Mode A/B, starting-range overrides.
-  - Board and actions: legal actions only, bet-size buttons from 10% to 300% pot and 2–5× opens, custom amounts, deal-street picker that prevents duplicate cards, one-click **Random flop / turn / river**, contributions and side pots.
+  - Board and actions: legal actions only, bet-size buttons from 10% to 300% pot and 2–5× opens, custom amounts, deal-street picker that prevents duplicate cards, three **dice** (random flop / turn / river), contributions and side pots. Clicking any empty board slot (“+”) or a die while betting is still open asks to check the street down (calling an open bet) and records those actions before dealing (verified by e2e test).
+  - **Combo pop-up**: clicking a matrix cell opens a pop-up with every suit combo of that cell — cards, weight, blocked/possible (board/dead vs hero), bucket and made hand on a board, equity and P(last action) when available — with ←/→ to the previous/next cell (↑/↓ a row) and Esc to close. It can be switched off in the matrix panel or Settings; it does not open while painting (verified by e2e test).
   - 13×13 matrix: weight, bucket, action-likelihood, equity and blocker colour modes; drag and multi-select (touch toggle); filter dimming or hiding.
   - Inspector: per-combo weights (editable), bucket override, explanations.
   - Timeline: lines and branches, event editing.
@@ -45,7 +46,7 @@ Status as of version 0.1.0. "Verified" means the feature has a unit test, an end
   - Tools: Filters, Buckets, Blockers, Equity, River, Action model, Compare.
   - Keyboard shortcuts: ←/→, Home/End, Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y, 1–5, Esc.
 - **Range library.** Illustrative presets and your own ranges. Paint brush with adjustable weight; suit-level editor; notation editor with live validation; import and export as notation, CSV or JSON.
-- **Equity calculator.** 2–6 players, each a hand or a range; board and dead cards; random flop, + turn and + river; auto, exact or Monte Carlo; pot-odds and bluff break-even calculators.
+- **Equity calculator.** 2–6 players, each a hand or a range; board and dead cards; random flop / turn / river dice; auto, exact or Monte Carlo; pot-odds and bluff break-even calculators.
 - **Opponent profiles.** Twelve templates plus custom profiles. Each stat has low/base/high values, tendency sliders, and a sample-size confidence indicator. Observations are stored against private nicknames.
 - **Flop study.** Filter by high card, pairing, suits, connectedness and status; pagination; a random flop drawn from the flops that match the filters, with random turn and river cards labelled by runout type; status, notes and solver-file reference per flop; CSV import/export; open any flop as a BTN vs BB hand.
 - **Solver imports.** Pio-style range strings, CSV (weights or per-action frequencies) and RangeLab JSON. Imports are validated with error and warning lists and can be viewed in a matrix. Per-action frequencies can drive the postflop model.

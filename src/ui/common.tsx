@@ -166,3 +166,25 @@ export function readFile(accept: string): Promise<string> {
     inp.click();
   });
 }
+
+const PIPS: Record<number, [number, number][]> = {
+  1: [[12, 12]],
+  2: [[7, 7], [17, 17]],
+  3: [[7, 7], [12, 12], [17, 17]],
+  4: [[7, 7], [17, 7], [7, 17], [17, 17]],
+  5: [[7, 7], [17, 7], [12, 12], [7, 17], [17, 17]],
+  6: [[7, 6], [17, 6], [7, 12], [17, 12], [7, 18], [17, 18]],
+};
+
+/** Small dice button for random dealing. `label` is the accessible name (e.g. "Random flop"). */
+export function DieButton({ pips, label, short, onClick, disabled, title }: { pips: number; label: string; short: string; onClick: () => void; disabled?: boolean; title?: string }) {
+  return (
+    <button type="button" className="die" onClick={onClick} disabled={disabled} aria-label={label} title={title ?? label}>
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+        <rect x="1.5" y="1.5" width="21" height="21" rx="5" fill="var(--die-face)" stroke="var(--die-edge)" strokeWidth="1.5" />
+        {PIPS[pips].map(([x, y], i) => <circle key={i} cx={x} cy={y} r="2.1" fill="var(--die-pip)" />)}
+      </svg>
+      <span>{short}</span>
+    </button>
+  );
+}

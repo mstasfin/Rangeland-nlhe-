@@ -7,7 +7,7 @@ import { Card } from '../../engine/cards';
 import { HandEvent } from '../../engine/session';
 import { RANK_CHARS } from '../../engine/cards';
 import { newSession, evId } from '../../engine/factory';
-import { CardText, download, readFile } from '../common';
+import { CardText, download, readFile, DieButton } from '../common';
 
 export function FlopStudy() {
   const app = useApp();
@@ -46,7 +46,7 @@ export function FlopStudy() {
         <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(0); }}><option value="">Status: any</option><option value="new">New</option><option value="studying">Studying</option><option value="done">Done</option></select>
         <span className="muted">{filtered.length} classes · {(weightSum / 22100 * 100).toFixed(2)}% of all flops</span>
         <span className="spacer" />
-        <button disabled={!filtered.length} onClick={() => {
+        <DieButton pips={3} short="flop" label="Random flop" disabled={!filtered.length} onClick={() => {
           try {
             const ids = new Set(filtered.map((f) => f.id));
             const f = drawFlop({ mode, filter: (k) => ids.has(k.id) });
@@ -55,7 +55,7 @@ export function FlopStudy() {
             const at = filtered.findIndex((k) => k.id === id);
             if (at >= 0) setPage(Math.floor(at / per));
           } catch (e) { void uiAlert((e as Error).message); }
-        }} title={`From the ${filtered.length === all.length ? 'whole database' : 'flops matching your filters'}: ${mode === 'deal' ? `real deal odds, ${pool.toLocaleString()} flops equally likely` : `each of ${filtered.length.toLocaleString()} classes equally likely`} (change in Settings)`}>Random flop</button>
+        }} title={`From the ${filtered.length === all.length ? 'whole database' : 'flops matching your filters'}: ${mode === 'deal' ? `real deal odds, ${pool.toLocaleString()} flops equally likely` : `each of ${filtered.length.toLocaleString()} classes equally likely`} (change in Settings)`} />
         <button onClick={() => download('flop-study.csv', ['flop,status,notes,pioFile', ...Object.values(app.flopStudy).map((e) => `${e.id},${e.status},"${e.notes.replace(/"/g, '""')}","${e.pioFile.replace(/"/g, '""')}"`)].join('\n'), 'text/csv')}>Export CSV</button>
         <button onClick={async () => {
           try {
@@ -97,7 +97,7 @@ export function FlopStudy() {
             {(() => {
               const flop = deal.length >= 3 && flopId(deal.slice(0, 3)) === selected.id ? deal.slice(0, 3) : selected.cards;
               const run = deal.length >= 3 && flopId(deal.slice(0, 3)) === selected.id ? deal.slice(3) : [];
-              const deals = (n: 4 | 5) => { const base = [...flop, ...run].slice(0, n - 1); setDeal([...base, drawNextCard(base)]); };
+              const deals = (n: 4 | 5) => { let base = [...flop, ...run].slice(0, n - 1); while (base.length < n - 1) base = [...base, drawNextCard(base)]; setDeal([...base, drawNextCard(base)]); };
               return (
                 <div className="col" style={{ gap: 4 }}>
                   <div className="row">
@@ -106,8 +106,10 @@ export function FlopStudy() {
                   </div>
                   {run.map((c, i) => <div key={c} className="small">{i ? 'River' : 'Turn'} <CardText cards={[c]} />: {classifyRunoutCard([...flop, ...run.slice(0, i)], c).tags.join(', ')}</div>)}
                   <div className="row wrap">
-                    <button className="small" onClick={() => deals(4)}>{run.length ? 'New random turn' : 'Random turn'}</button>
-                    <button className="small" disabled={run.length < 1} onClick={() => deals(5)}>{run.length === 2 ? 'New random river' : 'Random river'}</button>
+                    <span className="dice">
+                      <DieButton pips={4} short="turn" label="Random turn" onClick={() => deals(4)} title={run.length ? 'New random turn (river cleared)' : 'Random turn — uniform over the 49 cards left'} />
+                      <DieButton pips={5} short="river" label="Random river" onClick={() => deals(5)} title={run.length === 2 ? 'New random river' : 'Random river (deals a turn first if needed)'} />
+                    </span>
                     {run.length > 0 && <button className="small" onClick={() => setDeal(flop)}>Clear runout</button>}
                   </div>
                 </div>

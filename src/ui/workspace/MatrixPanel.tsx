@@ -63,11 +63,13 @@ export function MatrixPanel() {
         weights={ws.weights} mask={ws.mask} mode={app.colorMode} assignments={ws.assignments} actionFactor={ws.actionFactor}
         equity={ws.equity?.values} baseMask={ws.baseMask} filterMatch={ws.filterMatch} hideFiltered={app.hideFiltered}
         selected={app.selClasses} onSelect={onSelect} multi={multi} label={`${ws.pos} range`}
+        onInspectCombo={(c) => app.set({ selCombo: c })}
       />
       <MatrixLegend mode={app.colorMode} />
       <div className="row">
         <label><input type="checkbox" checked={multi} onChange={(e) => setMulti(e.target.checked)} /> Multi-select (touch)</label>
-        <Tip text="Click a cell to select it; drag across cells to add; Shift/Ctrl-click (or Multi-select) toggles. Keys 1–5 switch color mode." />
+        <label><input type="checkbox" checked={app.settings.comboPopup} onChange={(e) => app.setSettings({ comboPopup: e.target.checked })} /> Combo pop-up</label>
+        <Tip text="Click a cell to see its combos in a pop-up (and select it); drag across cells to add; Shift/Ctrl-click (or Multi-select) toggles. Keys 1–5 switch color mode." />
         <span className="spacer" />
         {sel.length > 0 && <span className="small">{sel.length} cell(s) · {selCombos.length} possible combos · {selWeight.toFixed(2)} weighted</span>}
         {sel.length > 0 && <button className="small" onClick={() => app.set({ selClasses: [], selCombo: null })}>Clear selection</button>}

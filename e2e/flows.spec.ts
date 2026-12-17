@@ -130,13 +130,17 @@ test('random flop, turn and river: workspace, equity calculator, flop study', as
   const board = page.locator('[data-mpanel~="board"]').first();
   await board.getByRole('button', { name: /^3x/ }).click();
   await board.getByRole('button', { name: /^Call/ }).click();
-  await board.getByRole('button', { name: 'Random flop' }).click();
+  await board.getByRole('button', { name: 'Random flop', exact: true }).click();
   await board.getByText('BB to act').waitFor();
-  for (const st of ['turn', 'river']) {
-    await board.getByRole('button', { name: 'Check', exact: true }).click();
-    await board.getByRole('button', { name: 'Check', exact: true }).click();
-    await board.getByRole('button', { name: `Random ${st}` }).click();
-  }
+  expect(await board.locator('.pcard.big:not(.empty)').count()).toBe(3);
+  // turn die while flop betting is open: confirm adding the checks, then the turn is dealt
+  await board.getByRole('button', { name: 'Random turn', exact: true }).click();
+  await page.getByRole('button', { name: 'Add and deal' }).click();
+  await expect(board.locator('.pcard.big:not(.empty)')).toHaveCount(4);
+  // "+" on the river slot while turn betting is open: confirm, then pick a card
+  await board.locator('.pcard.big.empty').first().click();
+  await page.getByRole('button', { name: 'Add and deal' }).click();
+  await page.locator('.modal').getByRole('button', { name: 'Random card' }).click();
   const dealt = await board.locator('.pcard.big:not(.empty)').count();
   expect(dealt).toBe(5);
   await page.screenshot({ path: `test-results/shots/${test.info().project.name}-random-ws.png`, fullPage: true });
@@ -144,8 +148,8 @@ test('random flop, turn and river: workspace, equity calculator, flop study', as
   // equity calculator: random flop, + turn, + river; hero's AsQc never on the board
   await nav(page, 'Equity calculator');
   await page.getByRole('button', { name: 'Random flop' }).click();
-  await page.getByRole('button', { name: '+ Turn' }).click();
-  await page.getByRole('button', { name: '+ River' }).click();
+  await page.getByRole('button', { name: 'Random turn' }).click();
+  await page.getByRole('button', { name: 'Random river' }).click();
   const titles = await page.locator('.pcard.sm:not(.empty)').evaluateAll((els) => els.map((e) => e.getAttribute('title')));
   expect(titles.length).toBeGreaterThanOrEqual(5);
   expect(titles).not.toContain('As');
@@ -165,5 +169,27 @@ test('random flop, turn and river: workspace, equity calculator, flop study', as
   await page.screenshot({ path: `test-results/shots/${test.info().project.name}-random-flopstudy.png`, fullPage: true });
   await page.getByRole('button', { name: /Open as BTN vs BB hand/ }).click();
   await page.locator('[data-mpanel~="board"]').first().locator('.pcard.big:not(.empty)').nth(4).waitFor();
+  expect(errors).toEqual([]);
+});
+
+test('matrix cell pop-up shows the combos, with prev/next', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/');
+  await nav(page, 'Dashboard');
+  await page.getByRole('button', { name: /New hand/ }).first().click();
+  await page.locator('.modal').getByRole('button', { name: /^Create/ }).click();
+  const tab = page.locator('.ws-mobile-tabs').getByRole('button', { name: /Matrix/ });
+  if (await tab.isVisible()) await tab.click();
+  await page.locator('.matrix .cell[data-cls="0"]').first().click();
+  const pop = page.getByRole('dialog', { name: 'AA combos' });
+  await expect(pop).toBeVisible();
+  await expect(pop.locator('.combo-tile')).toHaveCount(6);
+  await pop.getByRole('button', { name: 'Next cell' }).click();
+  await expect(page.getByRole('dialog', { name: 'AKs combos' }).locator('.combo-tile')).toHaveCount(4);
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('dialog', { name: 'AQs combos' })).toBeVisible();
+  await page.screenshot({ path: `test-results/shots/${test.info().project.name}-combo-popup.png` });
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.modal-back')).toHaveCount(0);
   expect(errors).toEqual([]);
 });

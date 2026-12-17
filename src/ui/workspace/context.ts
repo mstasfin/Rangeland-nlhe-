@@ -24,6 +24,8 @@ export interface WSCtx {
   profiles: Record<string, PlayerProfile>;
   opts: ReplayOptions;
   insertEvent: (ev: HandEvent) => void;
+  /** insert several events after the cursor, in order */
+  insertEvents: (evs: HandEvent[]) => void;
   replaceEvent: (id: string, ev: HandEvent) => void;
   removeEvent: (id: string) => void;
   truncateFrom: (eventIndex: number) => void;

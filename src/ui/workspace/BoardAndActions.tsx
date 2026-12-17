@@ -1,14 +1,33 @@
 import { useState } from 'react';
 import { useWS } from './context';
-import { nextDecision } from '../../engine/session';
-import { effectiveStack, sidePots, sprAtStreetStart, ActionType } from '../../engine/game';
+import { nextDecision, autoFolds, HandEvent } from '../../engine/session';
+import { effectiveStack, sidePots, sprAtStreetStart, ActionType, GameState, legalActions, applyAction, dealStreet } from '../../engine/game';
 import { requiredEquity, potOddsRatio } from '../../engine/equity';
 import { classifyBoard, classifyRunoutCard } from '../../engine/board';
 import { evId } from '../../engine/factory';
 import { drawFlop, drawNextCard } from '../../engine/flops';
 import { useApp } from '../../store/app';
-import { uiAlert } from '../dialogs';
-import { CardPicker, PlayingCard, Stat, money, pct, Tip } from '../common';
+import { uiAlert, uiConfirm } from '../dialogs';
+import { CardPicker, PlayingCard, Stat, money, pct, Tip, DieButton } from '../common';
+
+const STREET_OF_LEN: Record<number, string> = { 0: 'flop', 3: 'turn', 4: 'river' };
+
+/** Check/call actions that close the current betting round (calls where a bet is open). */
+function closeRound(g0: GameState): { events: HandEvent[]; game: GameState; text: string[] } {
+  let g = autoFolds(g0);
+  const events: HandEvent[] = [];
+  const text: string[] = [];
+  let guard = 0;
+  while (!g.roundComplete && !g.handOver && guard++ < 40) {
+    const la = legalActions(g);
+    if (!la) break;
+    const type: ActionType = la.canCheck ? 'check' : 'call';
+    events.push({ id: evId(), kind: 'action', position: la.position, type });
+    text.push(`${la.position} ${type}s`);
+    g = autoFolds(applyAction(g, { position: la.position, type }));
+  }
+  return { events, game: g, text };
+}
 
 const BET_PCTS = [0.1, 0.2, 0.25, 0.33, 0.5, 0.66, 0.75, 1, 1.25, 1.5, 2, 3];
 const OPEN_X = [2, 2.5, 3, 4, 5];
@@ -42,6 +61,49 @@ export function BoardAndActions() {
       ws.insertEvent({ id: evId(), kind: 'board', cards });
     } catch (e) { void uiAlert((e as Error).message); }
   };
+  /** If betting on this street is still open, ask to check/call it down first. Returns the closing events (or null if cancelled). */
+  const closeFirst = async (what: string): Promise<{ events: HandEvent[]; game: GameState } | null> => {
+    if (game.handOver) { await uiAlert('The hand is over (everyone else folded), so no more cards can be dealt. Step back in the timeline or start a new hand.'); return null; }
+    if (game.roundComplete) return { events: [], game };
+    const r = closeRound(game);
+    if (r.game.handOver) { await uiAlert('Closing this betting round would end the hand.'); return null; }
+    const ok = await uiConfirm(`Betting on the ${game.street} is not finished yet. To deal the ${what}, these actions will be added to the hand history: ${r.text.join(', ')}. Continue?`, { ok: 'Add and deal' });
+    return ok ? r : null;
+  };
+  /** Dice: deal random cards up to `target` board cards, checking/calling each street down in between. */
+  const rollTo = async (target: 3 | 4 | 5) => {
+    try {
+      if (snap.board.length >= target) return;
+      if (game.handOver) { await uiAlert('The hand is over (everyone else folded), so no more cards can be dealt.'); return; }
+      const events: HandEvent[] = [];
+      const said: string[] = [];
+      let g = game;
+      const board = [...snap.board];
+      const exclude = [...known];
+      while (board.length < target) {
+        const r = closeRound(g);
+        if (r.game.handOver) { await uiAlert('Closing the betting round would end the hand.'); return; }
+        if (r.text.length) said.push(`${g.street}: ${r.text.join(', ')}`);
+        events.push(...r.events);
+        g = r.game;
+        const cards = board.length === 0 ? drawFlop({ exclude, mode: flopMode }) : [drawNextCard(board, exclude)];
+        events.push({ id: evId(), kind: 'board', cards });
+        board.push(...cards);
+        exclude.push(...cards);
+        g = autoFolds(dealStreet(g, cards));
+      }
+      if (said.length && !(await uiConfirm(`Betting is still open. To deal the ${STREET_OF_LEN[target === 3 ? 0 : target - 1]}, these actions will be added to the hand history — ${said.join('; ')}. Continue?`, { ok: 'Add and deal' }))) return;
+      ws.insertEvents(events);
+    } catch (e) { void uiAlert((e as Error).message); }
+  };
+  const [pending, setPending] = useState<HandEvent[]>([]);
+  /** "+" on any empty board slot: open the picker for the next street (closing the betting round first if needed). */
+  const plus = async () => {
+    const r = await closeFirst(streetName);
+    if (!r) return;
+    setPending(r.events);
+    setPick(true);
+  };
   const texture = snap.board.length >= 3 ? classifyBoard(snap.board) : null;
   const lastCard = snap.board.length >= 4 ? classifyRunoutCard(snap.board.slice(0, -1), snap.board[snap.board.length - 1]) : null;
   const pots = sidePots(game);
@@ -65,7 +127,15 @@ export function BoardAndActions() {
     <div className="col">
       <div className="row">
         <h3 style={{ margin: 0 }}>Board</h3>
-        {[0, 1, 2, 3, 4].map((i) => <PlayingCard key={i} card={snap.board[i] ?? null} size="big" onClick={i === snap.board.length && needStreet ? () => setPick(true) : undefined} title={i === snap.board.length && needStreet ? `Deal ${streetName}` : undefined} />)}
+        {[0, 1, 2, 3, 4].map((i) => <PlayingCard key={i} card={snap.board[i] ?? null} size="big" onClick={i >= snap.board.length ? () => void plus() : undefined} title={i >= snap.board.length ? `Deal ${streetName}` : undefined} />)}
+        <span className="dice" aria-label="Random cards">
+          <DieButton pips={3} short="flop" label="Random flop" disabled={snap.board.length >= 3 || game.handOver} onClick={() => void rollTo(3)}
+            title={snap.board.length >= 3 ? 'Flop already dealt (edit it in the timeline)' : flopMode === 'deal' ? 'Random flop — real deal odds over the 22,100 flops, skipping known cards' : 'Random flop — each of the 1,755 flop classes equally likely'} />
+          <DieButton pips={4} short="turn" label="Random turn" disabled={snap.board.length >= 4 || game.handOver} onClick={() => void rollTo(4)}
+            title={snap.board.length >= 4 ? 'Turn already dealt' : 'Random turn (deals a random flop first if needed; open betting is checked/called down after you confirm)'} />
+          <DieButton pips={5} short="river" label="Random river" disabled={snap.board.length >= 5 || game.handOver} onClick={() => void rollTo(5)}
+            title={snap.board.length >= 5 ? 'River already dealt' : 'Random river (deals the missing streets first; open betting is checked/called down after you confirm)'} />
+        </span>
         <span className="spacer" />
         {session.mode === 'actual' && session.heroCards.length === 2 && <span className="row"><span className="muted">Hero</span>{session.heroCards.map((c) => <PlayingCard key={c} card={c} />)}</span>}
       </div>
@@ -93,8 +163,8 @@ export function BoardAndActions() {
       </details>
       {!ws.atEnd && <div className="notice info">Viewing step {ws.idx} of {ws.snaps.length - 1}. New actions are INSERTED here; later events are re-validated and recalculated.</div>}
       {game.handOver && <div className="notice info">Hand complete.</div>}
-      {needStreet && <div className="row"><button className="primary" onClick={() => setPick(true)}>Deal {streetName}</button>
-        <button onClick={dealRandom} title={game.street === 'preflop' ? (flopMode === 'deal' ? 'Uniform over the 22,100 flops, skipping known cards (Settings: real deal odds)' : 'Each of the 1,755 flop classes equally likely, skipping known cards (Settings)') : 'Uniform over the cards left in the deck'}>Random {streetName}</button><span className="muted">Betting round complete.</span></div>}
+      {needStreet && <div className="row"><button className="primary" onClick={() => { setPending([]); setPick(true); }}>Deal {streetName}</button>
+        <button onClick={dealRandom} title={game.street === 'preflop' ? (flopMode === 'deal' ? 'Uniform over the 22,100 flops, skipping known cards (Settings: real deal odds)' : 'Each of the 1,755 flop classes equally likely, skipping known cards (Settings)') : 'Uniform over the cards left in the deck'}>Deal random {streetName}</button><span className="muted">Betting round complete.</span></div>}
       {legal && (
         <div className="col">
           <div className="row">
@@ -124,9 +194,9 @@ export function BoardAndActions() {
         </div>
       )}
       {pick && (
-        <CardPicker count={game.street === 'preflop' ? 3 : 1} title={`Deal ${streetName}`} used={known} onClose={() => setPick(false)}
+        <CardPicker count={game.street === 'preflop' ? 3 : 1} title={`Deal ${streetName}`} used={known} onClose={() => { setPick(false); setPending([]); }}
           random={game.street === 'preflop' ? 'flop' : 'cards'} flopMode={flopMode}
-          onDone={(cs) => { setPick(false); ws.insertEvent({ id: evId(), kind: 'board', cards: cs }); }} />
+          onDone={(cs) => { setPick(false); ws.insertEvents([...pending, { id: evId(), kind: 'board', cards: cs }]); setPending([]); }} />
       )}
     </div>
   );

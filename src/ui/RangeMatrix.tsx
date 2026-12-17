@@ -1,7 +1,8 @@
-import { useMemo, useRef } from 'react';
-import { CLASS_COMBOS, CLASS_NAMES, classKind } from '../engine/combos';
-import { BucketAssignment, BUCKETS } from '../engine/buckets';
-import type { ColorMode } from '../store/app';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { CLASS_COMBOS, CLASS_NAMES, NUM_CLASSES, classKind, comboCards, comboToPretty } from '../engine/combos';
+import { BucketAssignment, BUCKETS, BUCKET_LABELS, tagLabel } from '../engine/buckets';
+import { useApp, type ColorMode } from '../store/app';
+import { Modal, PlayingCard } from './common';
 
 export interface MatrixProps {
   weights: Float64Array;
@@ -19,6 +20,10 @@ export interface MatrixProps {
   onPaint?: (cls: number) => void;
   multi?: boolean;
   label?: string;
+  /** open the combo pop-up when a single cell is clicked (default: the "combo pop-up" setting) */
+  popup?: boolean;
+  /** extra action in the pop-up, e.g. "show in inspector" */
+  onInspectCombo?: (combo: number) => void;
 }
 
 const heat = (x: number) => {
@@ -28,7 +33,10 @@ const heat = (x: number) => {
 };
 
 export function RangeMatrix(p: MatrixProps) {
-  const drag = useRef<{ active: boolean; seen: Set<number> }>({ active: false, seen: new Set() });
+  const drag = useRef<{ active: boolean; seen: Set<number>; tap: boolean }>({ active: false, seen: new Set(), tap: false });
+  const popupSetting = useApp((a) => a.settings.comboPopup);
+  const popupOn = (p.popup ?? popupSetting) && !p.onPaint;
+  const [open, setOpen] = useState<number | null>(null);
   const cells = useMemo(() => {
     return CLASS_NAMES.map((name, cls) => {
       const ids = CLASS_COMBOS[cls];
@@ -53,8 +61,8 @@ export function RangeMatrix(p: MatrixProps) {
     const cls = cellFromPoint(e.clientX, e.clientY);
     if (cls === null) return;
     (e.target as HTMLElement).releasePointerCapture?.(e.pointerId);
-    drag.current = { active: true, seen: new Set([cls]) };
     const how = e.shiftKey || e.metaKey || e.ctrlKey || p.multi ? 'toggle' : 'replace';
+    drag.current = { active: true, seen: new Set([cls]), tap: how === 'replace' };
     p.onSelect([cls], how);
     p.onPaint?.(cls);
   };
@@ -67,10 +75,15 @@ export function RangeMatrix(p: MatrixProps) {
     p.onPaint?.(cls);
   };
   const end = () => { drag.current.active = false; };
+  const up = () => {
+    const d = drag.current;
+    if (d.active && d.tap && d.seen.size === 1 && popupOn) setOpen([...d.seen][0]);
+    end();
+  };
 
   return (
     <div>
-      <div className="matrix" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={end} onPointerLeave={end} onPointerCancel={end} role="grid" aria-label={p.label ?? 'Range matrix'}>
+      <div className="matrix" onPointerDown={onDown} onPointerMove={onMove} onPointerUp={up} onPointerLeave={end} onPointerCancel={end} role="grid" aria-label={p.label ?? 'Range matrix'}>
         {cells.map((c) => {
           const imp = c.possible === 0;
           const hidden = p.filterMatch && p.hideFiltered && c.matched === 0;
@@ -84,7 +97,99 @@ export function RangeMatrix(p: MatrixProps) {
           );
         })}
       </div>
+      {open !== null && (
+        <ComboPopup {...p} cls={open} onNav={(c) => { setOpen(c); p.onSelect([c], 'replace'); }} onClose={() => setOpen(null)} />
+      )}
     </div>
+  );
+}
+
+const pctTxt = (x: number, d = 0) => `${(x * 100).toFixed(d)}%`;
+
+/** Pop-up listing every suit combination of one matrix cell (like the flop drill's cell pop-up). */
+export function ComboPopup(p: MatrixProps & { cls: number; onNav: (cls: number) => void; onClose: () => void }) {
+  const { cls, weights, mask, baseMask, assignments, equity, actionFactor, filterMatch } = p;
+  const ids = CLASS_COMBOS[cls];
+  const kind = classKind(cls);
+  const [pick, setPick] = useState<number | null>(null);
+  useEffect(() => setPick(null), [cls]);
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const step = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : e.key === 'ArrowUp' ? -13 : e.key === 'ArrowDown' ? 13 : 0;
+      if (!step) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      p.onNav((cls + step + NUM_CLASSES) % NUM_CLASSES);
+    };
+    window.addEventListener('keydown', h, true);
+    return () => window.removeEventListener('keydown', h, true);
+  });
+  let possible = 0, wsum = 0;
+  const byBucket: Record<string, number> = {};
+  for (const id of ids) {
+    if (mask && !mask[id]) continue;
+    possible++;
+    wsum += weights[id];
+    const a = assignments?.[id];
+    if (a) byBucket[a.bucket] = (byBucket[a.bucket] ?? 0) + weights[id];
+  }
+  const blockedWhy = (id: number) => {
+    if (!mask || mask[id]) return null;
+    if (baseMask && baseMask[id]) return 'blocked by hero cards';
+    return 'blocked (board / dead card)';
+  };
+  const kindTxt = kind === 'pair' ? 'pocket pair · 6 combos' : kind === 'suited' ? 'suited · 4 combos' : 'offsuit · 12 combos';
+  return (
+    <Modal title={`${CLASS_NAMES[cls]} combos`} onClose={p.onClose}>
+      <div className="col">
+        <div className="combo-pop-head">
+          <button onClick={() => p.onNav((cls + NUM_CLASSES - 1) % NUM_CLASSES)} aria-label="Previous cell" title="Previous cell (←)">←</button>
+          <span className="cls">{CLASS_NAMES[cls]}</span>
+          <button onClick={() => p.onNav((cls + 1) % NUM_CLASSES)} aria-label="Next cell" title="Next cell (→)">→</button>
+          <span className="muted small">{kindTxt}</span>
+          <span className="spacer" />
+          <span className="stat"><b>{possible}/{ids.length}</b><span>possible</span></span>
+          <span className="stat"><b>{wsum.toFixed(2)}</b><span>weighted</span></span>
+          <span className="stat"><b>{possible ? pctTxt(wsum / possible) : '—'}</b><span>avg weight</span></span>
+        </div>
+        {assignments && wsum > 0 && (
+          <div className="col" style={{ gap: 2 }}>
+            <div className="bucketbar">{BUCKETS.map((b) => (byBucket[b] ? <div key={b} className={`bg-${b}`} style={{ width: `${(byBucket[b] / wsum) * 100}%` }} title={`${BUCKET_LABELS[b]} ${pctTxt(byBucket[b] / wsum)}`} /> : null))}</div>
+            <div className="legend">{BUCKETS.filter((b) => byBucket[b]).map((b) => <span key={b}><i className={`bg-${b}`} />{BUCKET_LABELS[b]} {pctTxt(byBucket[b] / wsum)}</span>)}</div>
+          </div>
+        )}
+        <div className="combo-grid">
+          {ids.map((id) => {
+            const why = blockedWhy(id);
+            const a = assignments?.[id];
+            const w = why ? 0 : weights[id];
+            const eq = equity?.[id];
+            const hidden = filterMatch && !filterMatch[id];
+            return (
+              <div key={id} className={`combo-tile ${why ? 'dead' : ''} ${pick === id ? 'selected' : ''}`} style={hidden ? { opacity: 0.6 } : undefined}
+                onClick={() => { if (!why) { setPick(id); p.onInspectCombo?.(id); } }} data-combo={comboToPretty(id)}>
+                <div className="row" style={{ gap: 4 }}>
+                  <span className="cards">{comboCards(id).map((c) => <PlayingCard key={c} card={c} size="sm" />)}</span>
+                  <span className="spacer" />
+                  <b className="mono">{why ? '—' : pctTxt(w)}</b>
+                </div>
+                <div className="wbar"><div style={{ width: `${w * 100}%` }} /></div>
+                {why ? <span className="small muted">{why}</span> : (
+                  <>
+                    {a && <span className={`bk bg-${a.bucket}`} title={a.reason}>{BUCKET_LABELS[a.bucket]}</span>}
+                    {a && <span className="small">{a.info.label}{a.info.draws.length ? <span className="muted"> + {a.info.draws.map((d) => tagLabel(d)).join(', ')}</span> : null}</span>}
+                    {eq !== undefined && !Number.isNaN(eq) && <span className="small muted">equity {pctTxt(eq, 1)}</span>}
+                    {actionFactor && <span className="small muted">P(last action) {pctTxt(actionFactor[id])}</span>}
+                    {hidden && <span className="small muted">hidden by filter</span>}
+                  </>
+                )}
+              </div>
+            );
+          })}
+        </div>
+        <div className="small muted">Weight = how much of each combo is still in the range (100% = fully in). ←/→ step through the cells, ↑/↓ move a row, Esc closes.{p.onInspectCombo ? ' Click a combo to open it in the Inspector.' : ''} The pop-up can be switched off in Settings.</div>
+      </div>
+    </Modal>
   );
 }
 
