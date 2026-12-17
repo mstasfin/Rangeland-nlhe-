@@ -10,7 +10,9 @@ import { rangeStats, effectiveWeights, totalWeight } from '../../engine/range';
 import { CLASS_COMBOS, CLASS_NAMES } from '../../engine/combos';
 import { rangeToNotation, tryParseRange } from '../../engine/parser';
 import { drillAll, drillMatches } from '../../engine/drillBuckets';
-import { hlColor, hlName } from '../drillColors';
+import { hlName, keyColor } from '../drillColors';
+import { strengthAll, strengthMatches } from '../../engine/strength';
+import { StrengthPanel } from './StrengthPanel';
 import { evId, uid } from '../../engine/factory';
 import { Tip, pct } from '../common';
 
@@ -81,6 +83,7 @@ export function MatrixPanel() {
   const hlData = useMemo(() => {
     if (!hl) return null;
     const drill = drillAll(ws.snap.board);
+    const strength = hl.some((k) => k.startsWith('z:')) ? strengthAll(ws.snap.board) : null;
     const out: (string | null)[] = new Array(1326).fill(null);
     const counts: Record<string, { w: number; r: number }> = {};
     // a sub-bucket's own colour wins over its parent's when both are highlighted
@@ -88,8 +91,8 @@ export function MatrixPanel() {
     for (let i = 0; i < 1326; i++) {
       if (!ws.mask[i] || !(ws.weights[i] > 0)) continue; // only combos that are in this range
       for (const k of order) {
-        const hit = k.startsWith('e:') ? ws.assignments?.[i]?.bucket === k.slice(2) : drillMatches(drill?.[i] ?? null, k);
-        if (hit) { out[i] = hlColor(k); const c = counts[k] ?? (counts[k] = { w: 0, r: 0 }); if (ws.weights[i] > 0) { c.w += ws.weights[i]; c.r++; } break; }
+        const hit = k.startsWith('e:') ? ws.assignments?.[i]?.bucket === k.slice(2) : k.startsWith('z:') ? strengthMatches(strength, i, k) : drillMatches(drill?.[i] ?? null, k);
+        if (hit) { out[i] = keyColor(k, hl); const c = counts[k] ?? (counts[k] = { w: 0, r: 0 }); if (ws.weights[i] > 0) { c.w += ws.weights[i]; c.r++; } break; }
       }
     }
     return { out, counts };
@@ -173,7 +176,7 @@ export function MatrixPanel() {
       {hl && (
         <div className="row">
           <span className="small muted">Highlighted:</span>
-          {hl.map((k) => <span key={k} className="hl-chip" title="weighted combos (raw combos), each combo counted once"><i style={{ background: hlColor(k) }} />{hlName(k)} <b className="mono">{(hlData?.counts[k]?.w ?? 0).toFixed(1)}</b><span className="muted mono">({hlData?.counts[k]?.r ?? 0})</span></span>)}
+          {hl.map((k) => <span key={k} className="hl-chip" title="weighted combos (raw combos), each combo counted once"><i style={{ background: keyColor(k, hl) }} />{hlName(k)} <b className="mono">{(hlData?.counts[k]?.w ?? 0).toFixed(1)}</b><span className="muted mono">({hlData?.counts[k]?.r ?? 0})</span></span>)}
           {hl.length > 1 && <span className="hl-chip"><b>Total {Object.values(hlData?.counts ?? {}).reduce((t, c) => t + c.w, 0).toFixed(1)}</b><span className="muted mono">({Object.values(hlData?.counts ?? {}).reduce((t, c) => t + c.r, 0)})</span></span>}
           <button className="small" onClick={() => app.set({ highlight: null })}>Clear highlight</button>
         </div>
@@ -211,6 +214,7 @@ export function MatrixPanel() {
       />
       )}
       <MatrixLegend mode={app.colorMode} />
+      {!editing && <StrengthPanel />}
       <div className="row">
         <label><input type="checkbox" checked={multi} onChange={(e) => setMulti(e.target.checked)} /> Multi-select (touch)</label>
         <select value={app.settings.cellLabel ?? 'combos'} onChange={(e) => app.setSettings({ cellLabel: e.target.value as 'combos' | 'weight' | 'both' })} aria-label="Cell number" title="Number shown in each cell">

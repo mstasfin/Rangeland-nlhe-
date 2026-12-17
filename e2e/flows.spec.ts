@@ -467,3 +467,54 @@ test('reset hand brings the hand back to the start, and undo restores it', async
   await expect(mp.locator('.stat').first()).toContainText('1326');
   expect(errors).toEqual([]);
 });
+
+test('hand-strength breakdown under the matrix: filter rows, keep only, next street uses the filtered range', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/');
+  await nav(page, 'Dashboard');
+  await page.getByRole('button', { name: /New hand/ }).first().click();
+  await page.locator('.modal').getByRole('button', { name: /^Create/ }).click();
+  const tabs = page.locator('.ws-mobile-tabs');
+  const mtab = tabs.getByRole('button', { name: /^Matrix/ });
+  const btab = tabs.getByRole('button', { name: /^Board/ });
+  const mobile = await mtab.isVisible();
+  const board = page.locator('[data-mpanel~="board"]').first();
+  const mp = page.locator('[data-mpanel~="matrix"]').first();
+  const sp = page.getByTestId('strength-panel');
+  await board.getByRole('button', { name: /^3x/ }).click();
+  await board.getByRole('button', { name: /^Call/ }).click();
+  await board.getByRole('button', { name: 'Deal flop' }).click();
+  await page.locator('.modal input').fill('Kh9h4d');
+  await page.locator('.modal').getByRole('button', { name: 'Use text' }).click();
+  const done = page.locator('.modal').getByRole('button', { name: 'Done' });
+  if (await done.count()) await done.click();
+  await board.getByText('BB to act').waitFor();
+  if (mobile) await mtab.click();
+  await expect(sp).toContainText('Hand strength on the flop');
+  // made-hand rows add up to 100%
+  const pcts = await sp.locator('.sgrp').first().locator('.sbar b').allInnerTexts();
+  expect(Math.abs(pcts.reduce((t, x) => t + parseFloat(x), 0) - 100)).toBeLessThan(0.1);
+  // funnel: top pair → its combos are coloured in the matrix, the summary shows the share
+  await sp.getByRole('button', { name: 'Filter Top pair' }).click();
+  await expect(sp.getByRole('button', { name: 'Filter Top pair' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(mp.locator('.hl-chip').first()).toContainText('Top pair');
+  expect(await mp.locator('.matrix .cell.matched').count()).toBeGreaterThan(3);
+  await expect(sp).toContainText(/Filter: Top pair — [\d.]+ combos/);
+  const tpRaw = Number((await sp.locator('.srow', { hasText: /^Top pair/ }).locator('.scnt .muted').innerText()).replace(/\D/g, ''));
+  // keep only top pair → recorded at this step; now top pair is 100% of the range
+  await sp.getByRole('button', { name: 'Keep only these' }).click();
+  await expect(sp.locator('.srow', { hasText: /^Top pair/ }).locator('.sbar b')).toHaveText('100.00%');
+  await expect(sp).toContainText(`(${tpRaw})`);
+  // next street: the breakdown is computed from the filtered range
+  if (mobile) await btab.click();
+  await board.getByRole('button', { name: 'Random turn', exact: true }).click();
+  await page.getByRole('button', { name: 'Add and deal' }).click();
+  await expect(board.locator('.pcard.big:not(.empty)')).toHaveCount(4);
+  if (mobile) await mtab.click();
+  await expect(sp).toContainText('Hand strength on the turn');
+  const head = await sp.locator('.row').first().innerText();
+  const turnRaw = Number(/\((\d+)\)/.exec(head)![1]);
+  expect(turnRaw).toBeLessThanOrEqual(tpRaw);
+  expect(turnRaw).toBeGreaterThan(0);
+  expect(errors).toEqual([]);
+});

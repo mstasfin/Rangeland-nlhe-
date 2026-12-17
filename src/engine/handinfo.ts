@@ -99,7 +99,7 @@ export function boardContext(board: readonly Card[]): BoardContext {
 }
 
 /** Extended 14-bit rank mask: bit r+1 for rank r, bit 0 duplicates the ace (wheel). */
-function extMask(ranks: Iterable<number>): number {
+export function extMask(ranks: Iterable<number>): number {
   let m = 0;
   for (const r of ranks) {
     m |= 1 << (r + 1);
@@ -107,7 +107,7 @@ function extMask(ranks: Iterable<number>): number {
   }
   return m;
 }
-function hasWindow(ext: number): boolean {
+export function hasWindow(ext: number): boolean {
   for (let s = 0; s <= 9; s++) if (((ext >> s) & 31) === 31) return true;
   return false;
 }
