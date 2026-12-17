@@ -206,3 +206,9 @@ tr.subtot td { color: var(--muted); font-size: 13px; border-bottom: 1px solid va
 tr.subtot td:nth-child(2) { padding-left: 18px; font-style: italic; }
 tr.tot td { font-weight: 700; border-top: 2px solid var(--border); }
 .sel-sum { border-left: 3px solid var(--sel); padding-left: 6px; }
+.cell .cnt { position: absolute; bottom: 1px; right: 3px; z-index: 3; font-size: .78em; opacity: .95; text-shadow: 0 0 3px #000a; }
+.cell .cnt.left { right: auto; left: 3px; font-size: .68em; }
+.cell .cnt.zero { opacity: .45; }
+:root.light .cell .cnt { text-shadow: 0 0 3px #fffc; }
+@media (width <= 860px) { .cell .cnt { font-size: .72em; right: 1px; } .cell .cnt.left { display: none; } }
+@media (width <= 860px) { .cell .w.eqv { display: block; font-size: .72em; right: 1px; } }

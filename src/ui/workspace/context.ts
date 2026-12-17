@@ -3,7 +3,7 @@ import type { HandSession, ReplayResult, Snapshot, HandEvent, ReplayOptions } fr
 import type { BucketAssignment } from '../../engine/buckets';
 import type { PlayerProfile } from '../../engine/profiles';
 
-export interface EquityOverlay { key: string; values: Float64Array; label: string }
+export interface EquityOverlay { key: string; values: Float64Array; label: string; /** inputs signature (auto overlay): recomputed when it no longer matches */ sig?: string }
 
 export interface WSCtx {
   session: HandSession;

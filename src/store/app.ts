@@ -31,10 +31,12 @@ export interface Settings {
   flopDrawMode: 'deal' | 'class';
   /** clicking a matrix cell opens a pop-up with its combos */
   comboPopup: boolean;
+  /** number shown in each matrix cell */
+  cellLabel: 'combos' | 'weight' | 'both';
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  theme: 'dark', colorblind: false, thresholds: DEFAULT_THRESHOLDS, floor: 0.01, preflopFloor: 0, mcSamples: 200000, seed: 12345, exactLimit: 3e7, flopDrawMode: 'deal', comboPopup: true,
+  theme: 'dark', colorblind: false, thresholds: DEFAULT_THRESHOLDS, floor: 0.01, preflopFloor: 0, mcSamples: 200000, seed: 12345, exactLimit: 3e7, flopDrawMode: 'deal', comboPopup: true, cellLabel: 'combos',
 };
 
 export interface FlopStudyEntry { id: string; status: 'new' | 'studying' | 'done'; notes: string; pioFile: string; updatedAt: number }

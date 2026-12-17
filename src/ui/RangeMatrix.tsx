@@ -51,22 +51,28 @@ const heat = (x: number) => {
 export function RangeMatrix(p: MatrixProps) {
   const drag = useRef<{ active: boolean; seen: Set<number>; tap: boolean }>({ active: false, seen: new Set(), tap: false });
   const popupSetting = useApp((a) => a.settings.comboPopup);
+  const cellLabel = useApp((a) => a.settings.cellLabel) ?? 'combos';
   const popupOn = (p.popup ?? popupSetting) && !p.onPaint;
   const [open, setOpen] = useState<number | null>(null);
   const cells = useMemo(() => {
     return CLASS_NAMES.map((name, cls) => {
       const ids = CLASS_COMBOS[cls];
-      let possible = 0, sum = 0, matched = 0;
+      let possible = 0, sum = 0, matched = 0, avail = 0, eqW = 0, eqS = 0;
       for (const id of ids) {
         if (p.mask && !p.mask[id]) continue;
         possible++;
         sum += p.weights[id];
+        if (p.weights[id] > 0) {
+          avail++;
+          const e = p.equity?.[id];
+          if (e !== undefined && !Number.isNaN(e)) { eqW += p.weights[id]; eqS += p.weights[id] * e; }
+        }
         if (p.filterMatch?.[id]) matched++;
       }
       const hl = p.comboColor ? ids.some((id) => p.comboColor![id] && (!p.mask || p.mask[id])) : false;
-      return { cls, name, ids, possible, avg: possible ? sum / possible : 0, matched, hl };
+      return { cls, name, ids, possible, avg: possible ? sum / possible : 0, matched, hl, avail, eq: eqW > 0 ? eqS / eqW : null };
     });
-  }, [p.weights, p.mask, p.filterMatch, p.comboColor]);
+  }, [p.weights, p.mask, p.filterMatch, p.comboColor, p.equity]);
 
   const selSet = new Set(p.selected);
 
@@ -112,9 +118,14 @@ export function RangeMatrix(p: MatrixProps) {
           const hidden = p.filterMatch && p.hideFiltered && c.matched === 0;
           const cls = `cell ${imp ? 'impossible' : ''} ${hidden ? 'hidden-f' : ''} ${(p.filterMatch && c.matched > 0) || c.hl ? 'matched' : ''} ${p.comboColor && !c.hl ? 'hl-off' : ''} ${selSet.has(c.cls) ? 'sel' : ''} ${classKind(c.cls) === 'pair' ? 'pair' : ''}`;
           return (
-            <div key={c.cls} className={cls} data-cls={c.cls} title={`${c.name}: ${c.possible}/${c.ids.length} combos possible, avg weight ${(c.avg * 100).toFixed(1)}%`}>
+            <div key={c.cls} className={cls} data-cls={c.cls} data-avail={c.avail} title={`${c.name}: ${c.avail} of ${c.ids.length} combos available (in range and not blocked; ${c.ids.length - c.possible} blocked by known cards) · avg weight ${(c.avg * 100).toFixed(1)}%${c.eq !== null ? ` · avg equity ${(c.eq * 100).toFixed(1)}%` : ''}`}>
               <span className="lbl">{c.name}</span>
-              {!imp && c.avg > 0 && <span className="w">{Math.round(c.avg * 100)}</span>}
+              {p.mode === 'equity' && c.eq !== null ? <span className="w eqv">{Math.round(c.eq * 100)}%</span> : (
+                <>
+                  {(cellLabel === 'combos' || cellLabel === 'both') && <span className={`cnt ${cellLabel === 'both' ? 'left' : ''} ${c.avail === 0 ? 'zero' : ''}`}>{c.avail}/{c.ids.length}</span>}
+                  {(cellLabel === 'weight' || cellLabel === 'both') && !imp && c.avg > 0 && <span className="w">{Math.round(c.avg * 100)}</span>}
+                </>
+              )}
               {!imp && <CellFill {...p} ids={c.ids} />}
             </div>
           );
@@ -317,7 +328,7 @@ function CellFill(p: MatrixProps & { ids: number[] }) {
         if (mode === 'blockers') {
           const heroBlocked = p.baseMask && p.baseMask[id] && !possible;
           if (heroBlocked) { bg = 'repeating-linear-gradient(45deg, var(--danger) 0 2px, transparent 2px 4px)'; h = 1; }
-          else if (!possible) { bg = 'var(--cell-imp)'; h = 1; }
+          else if (!possible) { bg = 'repeating-linear-gradient(45deg, var(--muted) 0 1.5px, transparent 1.5px 4px)'; h = 1; }
         }
         return <i key={id} style={{ height: `${h * 100}%`, background: bg, opacity: dim ? 0.25 : 0.85 }} />;
       })}
@@ -330,5 +341,5 @@ export function MatrixLegend({ mode }: { mode: ColorMode }) {
   if (mode === 'action' || mode === 'equity')
     return <div className="legend"><span><i style={{ background: heat(0) }} />0%</span><span><i style={{ background: heat(0.5) }} />50%</span><span><i style={{ background: heat(1) }} />100%</span><span>{mode === 'action' ? 'P(last action | combo); bar height = weight' : 'combo equity; bar height = weight'}</span></div>;
   if (mode === 'blockers') return <div className="legend"><span><i style={{ background: 'var(--danger)' }} />blocked by hero</span><span><i style={{ background: 'var(--cell-imp)' }} />board / dead</span><span><i style={{ background: 'var(--fill)' }} />weight</span></div>;
-  return <div className="legend"><span>Each cell shows one bar per suit combination; bar height = that combo's weight. Number = average weight %.</span></div>;
+  return <div className="legend"><span>Each cell shows one bar per suit combination; bar height = that combo's weight. Number = combos available / total (or average weight %, see the Cells menu).</span></div>;
 }

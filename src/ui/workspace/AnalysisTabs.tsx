@@ -9,7 +9,7 @@ import { drillAll, drillMatches, DRILL_PARENTS, DRILL_LEAF_NOTES, CPFS_TIER_NOTE
 import { hlColor, hlName, drillChildren } from '../drillColors';
 import { NUM_COMBOS } from '../../engine/combos';
 import { parseCards, Card } from '../../engine/cards';
-import { BucketBar, CardText, pct, num } from '../common';
+import { BucketBar, CardText, CardPicker, pct, num } from '../common';
 
 export function BucketsTab() {
   const app = useApp();
@@ -137,13 +137,30 @@ export function BlockersTab() {
   const ws = useWS();
   const { snap, session, opts } = ws;
   const [alt, setAlt] = useState('AhKc, AsJs, 9s8s, QhJh');
-  const hero = session.heroCards;
-  const villain = ws.session.seats.find((s) => s.position === ws.pos)?.isHero ? Object.keys(snap.ranges).find((p) => p !== ws.pos) ?? ws.pos : ws.pos;
+  /** cards to analyse: hero's cards by default, or any two cards picked here (no hero cards needed) */
+  const [picked, setPicked] = useState<Card[] | null>(null);
+  const [pick, setPick] = useState(false);
+  const pickedOk = picked && picked.length === 2 && !picked.some((c) => snap.board.includes(c) || session.deadCards.includes(c));
+  const hero = pickedOk ? picked! : session.heroCards.length === 2 ? session.heroCards : [];
+  const defaultVillain = ws.session.seats.find((s) => s.position === ws.pos)?.isHero ? Object.keys(snap.ranges).find((p) => p !== ws.pos) ?? ws.pos : ws.pos;
+  const [vSel, setVSel] = useState<string | null>(null);
+  const villain = vSel && snap.ranges[vSel] ? vSel : defaultVillain;
   const range = snap.ranges[villain];
   const base = ws.baseMask;
   const assign = useMemo(() => (snap.board.length >= 3 ? bucketsAt(session, snap, villain, opts) : null), [session, snap, villain, opts]);
   const counts = useMemo(() => (snap.board.length >= 3 ? categoryCounts(snap.board, hero, session.deadCards, range) : null), [snap.board, hero, session.deadCards, range]);
-  if (hero.length !== 2) return <div className="muted">Enter hero cards (Setup) to analyse blockers.</div>;
+  const chooser = (
+    <div className="row">
+      <span className="small">Cards:</span>
+      {hero.length === 2 ? <CardText cards={hero} /> : <span className="muted small">none</span>}
+      <button className="small" onClick={() => setPick(true)}>{hero.length === 2 ? 'Change cards' : 'Choose 2 cards'}</button>
+      {pickedOk && session.heroCards.length === 2 && <button className="small" onClick={() => setPicked(null)}>Use hero's cards</button>}
+      <span className="small">Range:</span>
+      <select value={villain} onChange={(e) => setVSel(e.target.value)} aria-label="Range to analyse">{Object.keys(snap.ranges).filter((p) => !snap.folded[p]).map((p) => <option key={p}>{p}</option>)}</select>
+      {pick && <CardPicker count={2} title="Cards to analyse as blockers" used={[...snap.board, ...session.deadCards]} random="cards" onClose={() => setPick(false)} onDone={(cs) => { setPicked(cs); setPick(false); }} />}
+    </div>
+  );
+  if (hero.length !== 2) return <div className="col">{chooser}<div className="muted small">Pick any two cards (or enter hero cards in Setup) to see which combos of the opponent's range they block and how that changes its make-up.</div></div>;
   const blocked = listBlockedCombos(range, base, hero);
   const blockedW = blocked.reduce((s, b) => s + b.weight, 0);
   let byBoard = 0;
@@ -155,14 +172,15 @@ export function BlockersTab() {
   const cf = assign ? counterfactualBlockers(snap.board, cands, range, assign, base) : [];
   return (
     <div className="col">
-      <div className="small">Opponent range analysed: <b>{villain}</b> at step {ws.idx}. Hero: <CardText cards={hero} />. {session.mode === 'range' && <span className="warn">Mode B: hero cards are not removed from ranges elsewhere; this tab shows what they WOULD block.</span>}</div>
+      {chooser}
+      <div className="small">Range analysed: <b>{villain}</b> at step {ws.idx}. Cards: <CardText cards={hero} />{pickedOk ? ' (picked here)' : ' (hero)'}. {session.mode === 'range' && <span className="warn">Mode B: hero cards are not removed from ranges elsewhere; this tab shows what they WOULD block.</span>}</div>
       <div className="kv">
-        <span>Blocked by hero</span><span>{blocked.length} combos · {num(blockedW)} weighted</span>
+        <span>Blocked by these cards</span><span>{blocked.length} combos · {num(blockedW)} weighted</span>
         <span>Blocked by board/dead</span><span>{byBoard} combos with weight</span>
       </div>
       {counts && (
         <table className="t">
-          <thead><tr><th>Category</th><th className="num" title="Possible given board/dead, ignoring hero">Theoretical</th><th className="num">Hero blocks</th><th className="num">Remaining</th><th className="num">In range before → after</th></tr></thead>
+          <thead><tr><th>Category</th><th className="num" title="Possible given board/dead, ignoring these cards">Theoretical</th><th className="num">These cards block</th><th className="num">Remaining</th><th className="num">In range before → after</th></tr></thead>
           <tbody>{counts.map((c) => <tr key={c.key}><td>{CATEGORY_KEY_LABELS[c.key]}</td><td className="num">{c.theoretical}</td><td className="num">{c.blockedByHero}</td><td className="num">{c.remaining}</td><td className="num">{num(c.weightedBefore, 1)} → {num(c.weightedAfter, 1)}</td></tr>)}</tbody>
         </table>
       )}

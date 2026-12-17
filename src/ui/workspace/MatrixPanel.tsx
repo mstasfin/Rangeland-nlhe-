@@ -1,4 +1,7 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { runEquity } from '../../workers/client';
+import { maskFor } from '../../engine/session';
+import type { EquityPlayer } from '../../engine/equity';
 import { uiConfirm, uiPrompt } from '../dialogs';
 import { useApp, ColorMode } from '../../store/app';
 import { useWS } from './context';
@@ -37,6 +40,42 @@ export function MatrixPanel() {
     ws.insertEvent({ id: evId(), kind: 'rangeEdit', position: ws.pos, factor: selCombos.map((i) => [i, factor]), reason });
   };
   const isHero = ws.session.seats.find((s) => s.position === ws.pos)?.isHero;
+  // ---- Equity colour mode: computed automatically for the viewed seat ----
+  const [eqProg, setEqProg] = useState<number | null>(null);
+  const [eqErr, setEqErr] = useState('');
+  const eqPlan = useMemo(() => {
+    if (app.colorMode !== 'equity') return null;
+    const s = ws.session, snap = ws.snap;
+    const live = Object.keys(snap.ranges).filter((p) => !snap.folded[p]);
+    const opps = live.filter((p) => p !== ws.pos);
+    if (!opps.length) return { error: `${ws.pos} has no opponent left in the hand.` };
+    const heroSeat = s.seats.find((x) => x.isHero);
+    const heroHand = s.mode === 'actual' && s.heroCards.length === 2 && heroSeat && heroSeat.position !== ws.pos ? (s.heroCards as [number, number]) : null;
+    const me: EquityPlayer = { kind: 'range', weights: effectiveWeights(ws.weights, ws.mask) };
+    const players: EquityPlayer[] = heroHand
+      ? [me, { kind: 'hand', cards: heroHand }]
+      : [me, ...opps.map((o) => ({ kind: 'range' as const, weights: effectiveWeights(snap.ranges[o], maskFor(s, snap.board, o)) }))];
+    const label = heroHand ? `${ws.pos}'s combos vs hero's hand` : `${ws.pos}'s combos vs ${opps.join(' + ')}'s range${opps.length > 1 ? 's' : ''}`;
+    let sum = 0;
+    for (const pl of players) if (pl.kind === 'range') for (let i = 0; i < 1326; i++) sum += pl.weights[i] * ((i % 97) + 1);
+    const sig = `${snap.board.join(',')}|${s.deadCards.join(',')}|${heroHand?.join(',') ?? ''}|${players.length}|${sum.toFixed(6)}`;
+    return { players, label, sig };
+  }, [app.colorMode, ws.session, ws.snap, ws.pos, ws.weights, ws.mask]);
+  const eqValid = !!ws.equity && (!ws.equity.sig || ws.equity.sig === (eqPlan && 'sig' in eqPlan ? eqPlan.sig : ''));
+  useEffect(() => {
+    if (!eqPlan || !('players' in eqPlan) || eqValid) return;
+    setEqErr(''); setEqProg(0);
+    const key = `${ws.idx}:${ws.pos}`;
+    const job = runEquity({ board: ws.snap.board, dead: ws.session.deadCards, players: eqPlan.players!, method: 'auto', samples: Math.min(app.settings.mcSamples, 150000), seed: app.settings.seed, exactLimit: app.settings.exactLimit }, setEqProg);
+    let live = true;
+    job.promise.then((r) => {
+      if (!live) return;
+      ws.setEquity({ key, values: r.perCombo[0], label: `${eqPlan.label} (${r.method === 'exact' ? 'exact' : `Monte Carlo, ${r.trials.toLocaleString()} deals`})`, sig: eqPlan.sig });
+      setEqProg(null);
+    }).catch((e) => { if (live && e.message !== 'Cancelled') setEqErr(e.message); if (live) setEqProg(null); });
+    return () => { live = false; job.cancel(); };
+  }, [eqPlan, eqValid]); // eslint-disable-line react-hooks/exhaustive-deps
+  const hasHeroCards = ws.session.mode === 'actual' && ws.session.heroCards.length === 2;
   // ---- bucket / sub-bucket highlight (set from the Buckets tab) ----
   const hl = app.highlight && app.highlight.pos === ws.pos && app.highlight.keys.length ? app.highlight.keys : null;
   const hlData = useMemo(() => {
@@ -95,7 +134,7 @@ export function MatrixPanel() {
           })}
         </div>
         <span className="spacer" />
-        <select value={app.colorMode} onChange={(e) => app.set({ colorMode: e.target.value as ColorMode })} aria-label="Color mode">
+        <select value={app.colorMode} onChange={(e) => app.set({ colorMode: e.target.value as ColorMode, highlight: null })} aria-label="Color mode">
           {MODES.map(([m, l], i) => <option key={m} value={m}>{i + 1}. {l}</option>)}
         </select>
       </div>
@@ -146,7 +185,13 @@ export function MatrixPanel() {
         <span className="stat"><b>{st.possibleCombos}</b><span>possible</span></span>
         <span className="stat" title="Current weighted combos ÷ weighted combos at hand start (both after card removal)"><b>{pct(retained)}</b><span>retained</span></span>
       </div>
-      {app.colorMode === 'equity' && !ws.equity && <div className="notice small">No equity overlay for this step yet: run “Equity → Hand vs range” or “Range vs range” in the Tools panel.</div>}
+      {app.colorMode === 'equity' && eqPlan && 'error' in eqPlan && <div className="notice small">{eqPlan.error}</div>}
+      {app.colorMode === 'equity' && eqProg !== null && <div className="notice info small">Computing equity: {eqPlan && 'label' in eqPlan ? eqPlan.label : ''} … {Math.round(eqProg * 100)}%<div className="progress"><div style={{ width: `${eqProg * 100}%` }} /></div></div>}
+      {app.colorMode === 'equity' && eqErr && <div className="notice error small">{eqErr}</div>}
+      {app.colorMode === 'equity' && ws.equity && eqValid && eqProg === null && <div className="small muted">Equity of each combo: {ws.equity.label}. Cell number = average equity of the combos in range. Colour: red 0% → amber 50% → green 100%.</div>}
+      {app.colorMode === 'action' && !ws.actionFactor && <div className="notice small">{ws.pos} has not acted yet at this step, so there is no action frequency to show. Add an action (or step forward in the timeline).</div>}
+      {app.colorMode === 'action' && ws.actionFactor && <div className="small muted">Colour = how likely each combo is to take {ws.pos}'s last action under the model (red 0% → green 100%); bar height = weight.</div>}
+      {app.colorMode === 'blockers' && <div className="small muted">Grey hatching: combos blocked by the board or dead cards. {hasHeroCards ? (isHero ? "This is the hero's own range, so the hero's cards don't block it." : <>Red hatching: combos <b>blocked by the hero's cards</b> ({ws.session.heroCards.length} cards).</>) : 'Enter hero cards in Setup to also see which combos your hand blocks (red).'} Cell count = combos still available / total.</div>}
       {app.colorMode === 'bucket' && !ws.assignments && <div className="notice small">Buckets need a board (flop or later).</div>}
       {editing ? (
         <RangeMatrix weights={draft!} mask={null} mode="weight" selected={[]} onSelect={() => {}} onPaint={paintDraft} label={`${ws.pos} range editor`} />
@@ -154,7 +199,7 @@ export function MatrixPanel() {
       <RangeMatrix
         comboColor={comboColor}
         weights={ws.weights} mask={ws.mask} mode={app.colorMode} assignments={ws.assignments} actionFactor={ws.actionFactor}
-        equity={ws.equity?.values} baseMask={ws.baseMask} filterMatch={ws.filterMatch} hideFiltered={app.hideFiltered}
+        equity={eqValid ? ws.equity?.values : null} baseMask={ws.baseMask} filterMatch={ws.filterMatch} hideFiltered={app.hideFiltered}
         selected={app.selClasses} onSelect={onSelect} multi={multi} label={`${ws.pos} range`}
         onInspectCombo={(c) => app.set({ selCombo: c })}
         board={ws.snap.board}
@@ -167,6 +212,11 @@ export function MatrixPanel() {
       <MatrixLegend mode={app.colorMode} />
       <div className="row">
         <label><input type="checkbox" checked={multi} onChange={(e) => setMulti(e.target.checked)} /> Multi-select (touch)</label>
+        <select value={app.settings.cellLabel ?? 'combos'} onChange={(e) => app.setSettings({ cellLabel: e.target.value as 'combos' | 'weight' | 'both' })} aria-label="Cell number" title="Number shown in each cell">
+          <option value="combos">Cells: combos available/total</option>
+          <option value="weight">Cells: avg weight %</option>
+          <option value="both">Cells: both</option>
+        </select>
         <label><input type="checkbox" checked={app.settings.comboPopup} onChange={(e) => app.setSettings({ comboPopup: e.target.checked })} /> Combo pop-up</label>
         <Tip text="Click a cell to see its combos in a pop-up (and select it); drag across cells to add; Shift/Ctrl-click (or Multi-select) toggles. Keys 1–5 switch color mode." />
         <span className="spacer" />

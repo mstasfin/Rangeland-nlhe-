@@ -299,10 +299,58 @@ test('edit a seat range in the matrix, then colour a bucket / sub-bucket from th
   await expect(mp.locator('.hl-chip', { hasText: 'Total' })).toBeVisible();
   expect(await mp.locator('.matrix .cell.matched').count()).toBeGreaterThan(0);
   // only combos in the seat's range are coloured: every highlighted cell has a weight > 0
-  expect(await mp.locator('.matrix .cell.matched:not(:has(.w))').count()).toBe(0);
+  expect(await mp.locator('.matrix .cell.matched[data-avail="0"]').count()).toBe(0);
   expect(await mp.locator('.matrix .cell.hl-off').count()).toBeGreaterThan(100);
   await page.screenshot({ path: `test-results/shots/${test.info().project.name}-highlight.png`, fullPage: !mobile });
   await mp.getByRole('button', { name: 'Clear highlight' }).click();
   await expect(mp.locator('.matrix .cell.hl-off')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('matrix cells show available/total combos live; equity and blockers colour modes work', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/');
+  await nav(page, 'Dashboard');
+  await page.getByRole('button', { name: /New hand/ }).first().click();
+  await page.locator('.modal').getByRole('button', { name: /^Create/ }).click();
+  const mtab = page.locator('.ws-mobile-tabs').getByRole('button', { name: /^Matrix/ });
+  const btab = page.locator('.ws-mobile-tabs').getByRole('button', { name: /^Board/ });
+  const mobile = await mtab.isVisible();
+  const mp = page.locator('[data-mpanel~="matrix"]').first();
+  const board = page.locator('[data-mpanel~="board"]').first();
+  if (mobile) await mtab.click();
+  await mp.getByRole('button', { name: /^BB/ }).first().click();
+  const aa = mp.locator('.matrix .cell[data-cls="0"]');
+  await expect(aa.locator('.cnt')).toHaveText('6/6');
+  // open, call, then pick the flop As Kd 7c by hand
+  if (mobile) await btab.click();
+  await board.getByRole('button', { name: /^3x/ }).click();
+  await board.getByRole('button', { name: /^Call/ }).click();
+  await board.locator('.pcard.big.empty').first().click();
+  const picker = page.locator('.modal');
+  for (const c of ['As', 'Kd', '7c']) await picker.getByRole('button', { name: c, exact: true }).click();
+  await board.getByText('BB to act').waitFor();
+  if (mobile) await mtab.click();
+  // the ace on the board removes 3 of the 6 AA combos
+  await expect(aa.locator('.cnt')).toHaveText('3/6');
+  await expect(mp.locator('.matrix .cell[data-cls="1"] .cnt')).toHaveText(/^[0-3]\/4$/); // AKs: As and Kd block 2
+  // equity mode computes by itself
+  await mp.getByLabel('Color mode', { exact: true }).selectOption('equity');
+  await expect(mp.getByText(/Equity of each combo/)).toBeVisible({ timeout: 30000 });
+  expect(await mp.locator('.matrix .cell .w', { hasText: '%' }).count()).toBeGreaterThan(10);
+  await page.screenshot({ path: `test-results/shots/${test.info().project.name}-equity-mode.png`, fullPage: !mobile });
+  // blockers mode explains itself
+  await mp.getByLabel('Color mode', { exact: true }).selectOption('blockers');
+  await expect(mp.getByText(/Grey hatching/)).toBeVisible();
+  await mp.getByLabel('Color mode', { exact: true }).selectOption('action');
+  await expect(mp.getByText(/has not acted yet|how likely each combo/)).toBeVisible();
+  await mp.getByLabel('Color mode', { exact: true }).selectOption('weight');
+  // Blockers tab works without hero cards: pick two cards to analyse
+  if (mobile) await page.locator('.ws-mobile-tabs').getByRole('button', { name: /^Tools/ }).click();
+  const tools = page.locator('[data-mpanel~="tools"]').first();
+  await tools.getByRole('button', { name: 'Blockers', exact: true }).click();
+  await tools.getByRole('button', { name: 'Choose 2 cards' }).click();
+  await page.locator('.modal').getByRole('button', { name: 'Random 2 cards' }).click();
+  await expect(tools.getByText('Blocked by these cards')).toBeVisible();
   expect(errors).toEqual([]);
 });
