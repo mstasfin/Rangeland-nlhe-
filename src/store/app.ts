@@ -27,10 +27,12 @@ export interface Settings {
   mcSamples: number;
   seed: number;
   exactLimit: number;
+  /** how random flops are drawn: real deal odds (22,100) or each of 1,755 classes equally */
+  flopDrawMode: 'deal' | 'class';
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  theme: 'dark', colorblind: false, thresholds: DEFAULT_THRESHOLDS, floor: 0.01, preflopFloor: 0, mcSamples: 200000, seed: 12345, exactLimit: 3e7,
+  theme: 'dark', colorblind: false, thresholds: DEFAULT_THRESHOLDS, floor: 0.01, preflopFloor: 0, mcSamples: 200000, seed: 12345, exactLimit: 3e7, flopDrawMode: 'deal',
 };
 
 export interface FlopStudyEntry { id: string; status: 'new' | 'studying' | 'done'; notes: string; pioFile: string; updatedAt: number }

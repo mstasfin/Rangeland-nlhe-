@@ -119,3 +119,51 @@ test('in-page dialogs replace native confirm/prompt and file downloads', async (
   expect(nativeDialog).toBe(false);
   expect(errors).toEqual([]);
 });
+
+test('random flop, turn and river: workspace, equity calculator, flop study', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/');
+  // workspace: new hand, open + call, then random flop / turn / river with checks in between
+  await nav(page, 'Dashboard');
+  await page.getByRole('button', { name: /New hand/ }).first().click();
+  await page.locator('.modal').getByRole('button', { name: /^Create/ }).click();
+  const board = page.locator('[data-mpanel~="board"]').first();
+  await board.getByRole('button', { name: /^3x/ }).click();
+  await board.getByRole('button', { name: /^Call/ }).click();
+  await board.getByRole('button', { name: 'Random flop' }).click();
+  await board.getByText('BB to act').waitFor();
+  for (const st of ['turn', 'river']) {
+    await board.getByRole('button', { name: 'Check', exact: true }).click();
+    await board.getByRole('button', { name: 'Check', exact: true }).click();
+    await board.getByRole('button', { name: `Random ${st}` }).click();
+  }
+  const dealt = await board.locator('.pcard.big:not(.empty)').count();
+  expect(dealt).toBe(5);
+  await page.screenshot({ path: `test-results/shots/${test.info().project.name}-random-ws.png`, fullPage: true });
+
+  // equity calculator: random flop, + turn, + river; hero's AsQc never on the board
+  await nav(page, 'Equity calculator');
+  await page.getByRole('button', { name: 'Random flop' }).click();
+  await page.getByRole('button', { name: '+ Turn' }).click();
+  await page.getByRole('button', { name: '+ River' }).click();
+  const titles = await page.locator('.pcard.sm:not(.empty)').evaluateAll((els) => els.map((e) => e.getAttribute('title')));
+  expect(titles.length).toBeGreaterThanOrEqual(5);
+  expect(titles).not.toContain('As');
+  expect(titles).not.toContain('Qc');
+  await page.getByRole('button', { name: 'Calculate' }).click();
+  await page.waitForTimeout(1500);
+
+  // flop study: monotone filter → the random flop is monotone; random turn and river get classified
+  await nav(page, 'Flop study');
+  await page.locator('select').nth(2).selectOption('monotone');
+  await page.getByRole('button', { name: 'Random flop' }).click();
+  const head = await page.locator('.panel h3 span.muted.small').first().innerText();
+  expect(new Set(head.replace(/[^shdc]/g, '').split('')).size).toBe(1);
+  await page.getByRole('button', { name: 'Random turn' }).click();
+  await page.getByRole('button', { name: 'Random river' }).click();
+  await expect(page.getByText(/^River /)).toBeVisible();
+  await page.screenshot({ path: `test-results/shots/${test.info().project.name}-random-flopstudy.png`, fullPage: true });
+  await page.getByRole('button', { name: /Open as BTN vs BB hand/ }).click();
+  await page.locator('[data-mpanel~="board"]').first().locator('.pcard.big:not(.empty)').nth(4).waitFor();
+  expect(errors).toEqual([]);
+});

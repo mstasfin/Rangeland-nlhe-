@@ -5,6 +5,9 @@ import { effectiveStack, sidePots, sprAtStreetStart, ActionType } from '../../en
 import { requiredEquity, potOddsRatio } from '../../engine/equity';
 import { classifyBoard, classifyRunoutCard } from '../../engine/board';
 import { evId } from '../../engine/factory';
+import { drawFlop, drawNextCard } from '../../engine/flops';
+import { useApp } from '../../store/app';
+import { uiAlert } from '../dialogs';
 import { CardPicker, PlayingCard, Stat, money, pct, Tip } from '../common';
 
 const BET_PCTS = [0.1, 0.2, 0.25, 0.33, 0.5, 0.66, 0.75, 1, 1.25, 1.5, 2, 3];
@@ -26,10 +29,18 @@ export function BoardAndActions() {
   const toCall = legal?.callAmount ?? 0;
   const needStreet = game.roundComplete && !game.handOver;
   const streetName = game.street === 'preflop' ? 'flop' : game.street === 'flop' ? 'turn' : 'river';
-  const used = [...snap.board, ...session.deadCards, ...(session.mode === 'actual' ? session.heroCards : [])];
   const act = (type: ActionType, amount?: number) => {
     if (!legal) return;
     ws.insertEvent({ id: evId(), kind: 'action', position: legal.position, type, amount: amount === undefined ? undefined : Math.round(amount * 100) / 100 });
+  };
+  const flopMode = useApp((a) => a.settings.flopDrawMode);
+  /** every card that is physically out of the deck: board, dead cards and hero's hole cards (in both modes) */
+  const known = [...new Set([...snap.board, ...session.deadCards, ...session.heroCards])];
+  const dealRandom = () => {
+    try {
+      const cards = game.street === 'preflop' ? drawFlop({ exclude: known, mode: flopMode }) : [drawNextCard(snap.board, known)];
+      ws.insertEvent({ id: evId(), kind: 'board', cards });
+    } catch (e) { void uiAlert((e as Error).message); }
   };
   const texture = snap.board.length >= 3 ? classifyBoard(snap.board) : null;
   const lastCard = snap.board.length >= 4 ? classifyRunoutCard(snap.board.slice(0, -1), snap.board[snap.board.length - 1]) : null;
@@ -82,7 +93,8 @@ export function BoardAndActions() {
       </details>
       {!ws.atEnd && <div className="notice info">Viewing step {ws.idx} of {ws.snaps.length - 1}. New actions are INSERTED here; later events are re-validated and recalculated.</div>}
       {game.handOver && <div className="notice info">Hand complete.</div>}
-      {needStreet && <div className="row"><button className="primary" onClick={() => setPick(true)}>Deal {streetName}</button><span className="muted">Betting round complete.</span></div>}
+      {needStreet && <div className="row"><button className="primary" onClick={() => setPick(true)}>Deal {streetName}</button>
+        <button onClick={dealRandom} title={game.street === 'preflop' ? (flopMode === 'deal' ? 'Uniform over the 22,100 flops, skipping known cards (Settings: real deal odds)' : 'Each of the 1,755 flop classes equally likely, skipping known cards (Settings)') : 'Uniform over the cards left in the deck'}>Random {streetName}</button><span className="muted">Betting round complete.</span></div>}
       {legal && (
         <div className="col">
           <div className="row">
@@ -112,7 +124,8 @@ export function BoardAndActions() {
         </div>
       )}
       {pick && (
-        <CardPicker count={game.street === 'preflop' ? 3 : 1} title={`Deal ${streetName}`} used={used} onClose={() => setPick(false)}
+        <CardPicker count={game.street === 'preflop' ? 3 : 1} title={`Deal ${streetName}`} used={known} onClose={() => setPick(false)}
+          random={game.street === 'preflop' ? 'flop' : 'cards'} flopMode={flopMode}
           onDone={(cs) => { setPick(false); ws.insertEvent({ id: evId(), kind: 'board', cards: cs }); }} />
       )}
     </div>

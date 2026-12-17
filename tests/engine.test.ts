@@ -9,7 +9,7 @@ import {
 import { parseRange, rangeToNotation, RangeParseError, rangeFromCSV, rangeToCSV } from '../src/engine/parser';
 import { evaluate, evaluateHand, categoryOf, HandCategory } from '../src/engine/evaluator';
 import { boardContext, describeCombo } from '../src/engine/handinfo';
-import { computeEquity, EquityError, requiredEquity, evCall, potOddsRatio, breakEvenFoldEquity } from '../src/engine/equity';
+import { computeEquity, EquityError, requiredEquity, evCall, potOddsRatio, breakEvenFoldEquity, mulberry32 } from '../src/engine/equity';
 import { validateModel, evaluateModel, ActionModel, InvalidModelError, completeDistribution } from '../src/engine/actions';
 import { evaluateFilter, FilterExpr } from '../src/engine/filters';
 import { categoryCounts } from '../src/engine/blockers';
@@ -486,6 +486,54 @@ describe('preflop model consistency', () => {
     for (let i = 0; i < 1326; i++) {
       if (aa[i]) expect(call[i]).toBeGreaterThan(0);
       expect(call[i] + tb[i]).toBeLessThanOrEqual(1 + 1e-9);
+    }
+  });
+});
+
+describe('random flop / turn / river dealing', () => {
+  it('pool sizes: 22,100 flops; card removal; 1,755 classes', async () => {
+    const { flopDrawPool } = await import('../src/engine/flops');
+    expect(flopDrawPool()).toEqual({ flops: 22100, classes: 1755 });
+    expect(flopDrawPool({ exclude: parseCards('As') }).flops).toBe(20825); // C(51,3)
+    expect(flopDrawPool({ exclude: parseCards('AsKd') }).flops).toBe(19600); // C(50,3), as in the A♠K♥ drill pool
+  });
+  it('never deals a known card and returns valid boards', async () => {
+    const { drawFlop, drawBoardTo } = await import('../src/engine/flops');
+    const rng = mulberry32(7);
+    const ex = parseCards('AsKhQd2c');
+    for (let i = 0; i < 2000; i++) {
+      const f = drawFlop({ exclude: ex, mode: i % 2 ? 'class' : 'deal', rng });
+      expect(new Set(f).size).toBe(3);
+      for (const c of f) expect(ex).not.toContain(c);
+      const b = drawBoardTo(f, 5, { exclude: ex, rng });
+      expect(b.slice(0, 3)).toEqual(f);
+      expect(new Set([...b, ...ex]).size).toBe(9);
+    }
+  });
+  it('deal mode follows real odds; class mode weights each class equally', async () => {
+    const { drawFlop, flopDrawPool } = await import('../src/engine/flops');
+    const mono = (f: number[]) => new Set(f.map((c) => c & 3)).size === 1;
+    const N = 40000, M = 4000;
+    let d = 0, dl = 0, c = 0;
+    const r1 = mulberry32(11), r2 = mulberry32(12), r3 = mulberry32(13);
+    const noFilter = (_: unknown) => true; // forces the weighted class-list path for deal mode
+    for (let i = 0; i < N; i++) {
+      if (mono(drawFlop({ mode: 'deal', rng: r1 }))) d++;
+      if (mono(drawFlop({ mode: 'class', rng: r2 }))) c++;
+    }
+    for (let i = 0; i < M; i++) if (mono(drawFlop({ mode: 'deal', rng: r3, filter: noFilter }))) dl++;
+    // monotone: 1,144 of 22,100 flops (5.18%), 286 of 1,755 classes (16.3%)
+    expect(Math.abs(d / N - 1144 / 22100)).toBeLessThan(0.006);
+    expect(Math.abs(dl / M - 1144 / 22100)).toBeLessThan(0.015);
+    expect(Math.abs(c / N - 286 / 1755)).toBeLessThan(0.01);
+    expect(flopDrawPool({ filter: (k) => k.texture.suitPattern === 'monotone' })).toEqual({ flops: 1144, classes: 286 });
+  });
+  it('filters restrict the draw', async () => {
+    const { drawFlop } = await import('../src/engine/flops');
+    const rng = mulberry32(3);
+    for (let i = 0; i < 300; i++) {
+      const f = drawFlop({ rng, filter: (k) => k.texture.paired });
+      expect(new Set(f.map((x) => x >> 2)).size).toBeLessThan(3);
     }
   });
 });

@@ -124,7 +124,7 @@ export function SetupPanel() {
           onDone={(cs) => { app.updateSession((x) => ({ ...x, heroCards: cs })); setPick(null); }} />
       )}
       {pick === 'dead' && (
-        <CardPicker count={8} upTo title="Known exposed / dead cards" used={[...boardCards, ...(s.mode === 'actual' ? s.heroCards : [])]} initial={s.deadCards} onClose={() => setPick(null)}
+        <CardPicker count={8} upTo random="none" title="Known exposed / dead cards" used={[...boardCards, ...(s.mode === 'actual' ? s.heroCards : [])]} initial={s.deadCards} onClose={() => setPick(null)}
           onDone={(cs) => { app.updateSession((x) => ({ ...x, deadCards: cs })); setPick(null); }} />
       )}
     </div>

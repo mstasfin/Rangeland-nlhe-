@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { useApp } from '../../store/app';
+import { drawFlop, drawBoardTo } from '../../engine/flops';
 import { runEquity, EquityJob } from '../../workers/client';
 import { EquityPlayer, EquityResult, requiredEquity, breakEvenFoldEquity, evBluff, estimateExactWork } from '../../engine/equity';
 import { parseCards, Card } from '../../engine/cards';
@@ -31,6 +32,15 @@ export function EquityCalc() {
       return { kind: 'range', weights: parseRange(r.text) };
     });
   } catch (e) { buildErr = (e as Error).message; }
+  /** hole cards of every player given as an exact hand: never dealt to the board */
+  const holeCards = (players ?? []).flatMap((p) => (p.kind === 'hand' ? p.cards : []));
+  const randomBoard = (target: 3 | 4 | 5) => {
+    try {
+      setErr('');
+      setBoard(target === 3 ? drawFlop({ exclude: [...dead, ...holeCards], mode: app.settings.flopDrawMode }) : drawBoardTo(board.length >= 3 ? board.slice(0, target - 1) : [], target, { exclude: [...dead, ...holeCards], mode: app.settings.flopDrawMode }));
+      setRes(null);
+    } catch (e) { setErr((e as Error).message); }
+  };
   const req = players ? { board, dead, players, method, samples, seed, exactLimit: app.settings.exactLimit } : null;
   const run = () => {
     if (!req) return;
@@ -56,6 +66,9 @@ export function EquityCalc() {
           {rows.length < 6 && <button onClick={() => setRows([...rows, { kind: 'range', text: 'any' }])}>+ Player</button>}
           <span className="muted">Board</span>{[0, 1, 2, 3, 4].map((i) => <PlayingCard key={i} card={board[i] ?? null} size="sm" onClick={() => setPick('board')} />)}
           <button className="small" onClick={() => setBoard([])}>Clear</button>
+          <button className="small" onClick={() => randomBoard(3)} title={app.settings.flopDrawMode === 'deal' ? 'Real deal odds: all 22,100 flops equally likely, skipping known cards' : 'Each of the 1,755 flop classes equally likely'}>Random flop</button>
+          <button className="small" disabled={board.length < 3} onClick={() => randomBoard(4)} title="Uniform over the cards left in the deck">{board.length >= 4 ? 'New turn' : '+ Turn'}</button>
+          <button className="small" disabled={board.length < 4} onClick={() => randomBoard(5)} title="Uniform over the cards left in the deck">{board.length >= 5 ? 'New river' : '+ River'}</button>
           <span className="muted">Dead</span>{dead.map((c) => <PlayingCard key={c} card={c} size="sm" />)}<button className="small" onClick={() => setPick('dead')}>Edit</button>
         </div>
         <div className="row">
@@ -96,7 +109,7 @@ export function EquityCalc() {
           <div className="small muted">Simplified: assumes the bluff has zero equity when called and no raises.</div>
         </div>
       </div>
-      {pick && <CardPicker count={pick === 'board' ? 5 : 8} upTo title={pick === 'board' ? 'Board (0, 3, 4 or 5 cards)' : 'Dead cards'} used={pick === 'board' ? dead : board} initial={pick === 'board' ? board : dead} onClose={() => setPick(null)} onDone={(c) => { if (pick === 'board') setBoard(c); else setDead(c); setPick(null); }} />}
+      {pick && <CardPicker count={pick === 'board' ? 5 : 8} upTo random={pick === 'board' ? 'board' : 'none'} flopMode={app.settings.flopDrawMode} title={pick === 'board' ? 'Board (0, 3, 4 or 5 cards)' : 'Dead cards'} used={pick === 'board' ? [...dead, ...holeCards] : [...board, ...holeCards]} initial={pick === 'board' ? board : dead} onClose={() => setPick(null)} onDone={(c) => { if (pick === 'board') setBoard(c); else setDead(c); setPick(null); }} />}
     </div>
   );
 }

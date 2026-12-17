@@ -114,7 +114,7 @@ function EventEditor({ ev, onDone }: { ev: HandEvent; onDone: () => void }) {
         {ev.kind === 'action' && ev.model && <span className="muted small">Changing the action type discards its custom model.</span>}
       </div>
       {pick && ev.kind === 'board' && (
-        <CardPicker count={ev.cards.length} title="Change board cards" used={used} onClose={() => setPick(false)}
+        <CardPicker count={ev.cards.length} title="Change board cards" used={used} random={ev.cards.length === 3 ? 'flop' : 'cards'} flopMode={useApp.getState().settings.flopDrawMode} onClose={() => setPick(false)}
           onDone={(cs) => { setPick(false); ws.replaceEvent(ev.id, { ...ev, cards: cs }); onDone(); }} />
       )}
     </div>

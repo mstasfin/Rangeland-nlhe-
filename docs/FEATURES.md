@@ -25,6 +25,11 @@ Status as of version 0.1.0. "Verified" means the feature has a unit test, an end
 - **Advanced filters.** AND/OR/NOT trees over buckets, made hands, draws, tags, classes, weights and blockers. A filter is a *view* until you explicitly commit it as keep/remove/scale. Commits are recorded as events and can be undone.
 - **Predictive comparison.** Compares the predicted range against a reference (a solver import or your own range) and the estimated range. Reports weighted overlap, eliminated, over- and under-estimated combos, class and bucket differences, and overlooked bluffs or value. Includes what-if scenarios (opponent underbluffs, overbluffs, overcalls, slow-plays; draws played aggressively or passively).
 - **Flop database.** All 22,100 flops → 1,755 suit-isomorphic classes (with weights) → 455 rank structures, verified in tests.
+- **Random flop, turn and river** (verified by unit and e2e tests). A random draw never uses a known card (board, hero's hole cards, dead cards, or players' exact hands in the equity calculator). Flops come in two modes, chosen in Settings, the same as in the Flop Bucket Drill:
+  - **Real deal odds** (default): every one of the 22,100 flops is equally likely, so each class comes up in proportion to its weight.
+  - **Each class equally**: each of the 1,755 classes is equally likely; this over-samples monotone, paired and trips boards for study.
+
+  Turns and rivers are uniform over the cards left in the deck.
 - **Training engine.** Eight exercise types: combo counting, blocker counting, bucket classification, hand/draw identification, range painting, equity estimation, river value/bluff counting, and runout classification. Five difficulties (Beginner → God Mode). Reference answers are computed by the engine. Range-painting references name their source (illustrative preset, your preset, or a solver import). Spaced repetition uses Leitner boxes per skill.
 - **Persistence.** IndexedDB with a versioned schema, session migration (v0 → v1), and full backup export/import (merge or replace). Covered by tests with fake-indexeddb.
 
@@ -32,7 +37,7 @@ Status as of version 0.1.0. "Verified" means the feature has a unit test, an end
 - **Dashboard.** Saved hands (open, duplicate, export, delete), hand JSON import, new-hand wizard, demo hand.
 - **Hand workspace.**
   - Setup panel: game preset, blinds/ante/straddle, rake fields with a verification checkbox, seats, profiles, Mode A/B, starting-range overrides.
-  - Board and actions: legal actions only, bet-size buttons from 10% to 300% pot and 2–5× opens, custom amounts, deal-street picker that prevents duplicate cards, contributions and side pots.
+  - Board and actions: legal actions only, bet-size buttons from 10% to 300% pot and 2–5× opens, custom amounts, deal-street picker that prevents duplicate cards, one-click **Random flop / turn / river**, contributions and side pots.
   - 13×13 matrix: weight, bucket, action-likelihood, equity and blocker colour modes; drag and multi-select (touch toggle); filter dimming or hiding.
   - Inspector: per-combo weights (editable), bucket override, explanations.
   - Timeline: lines and branches, event editing.
@@ -40,9 +45,9 @@ Status as of version 0.1.0. "Verified" means the feature has a unit test, an end
   - Tools: Filters, Buckets, Blockers, Equity, River, Action model, Compare.
   - Keyboard shortcuts: ←/→, Home/End, Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y, 1–5, Esc.
 - **Range library.** Illustrative presets and your own ranges. Paint brush with adjustable weight; suit-level editor; notation editor with live validation; import and export as notation, CSV or JSON.
-- **Equity calculator.** 2–6 players, each a hand or a range; board and dead cards; auto, exact or Monte Carlo; pot-odds and bluff break-even calculators.
+- **Equity calculator.** 2–6 players, each a hand or a range; board and dead cards; random flop, + turn and + river; auto, exact or Monte Carlo; pot-odds and bluff break-even calculators.
 - **Opponent profiles.** Twelve templates plus custom profiles. Each stat has low/base/high values, tendency sliders, and a sample-size confidence indicator. Observations are stored against private nicknames.
-- **Flop study.** Filter by high card, pairing, suits, connectedness and status; pagination; random flop; status, notes and solver-file reference per flop; CSV import/export; open any flop as a BTN vs BB hand.
+- **Flop study.** Filter by high card, pairing, suits, connectedness and status; pagination; a random flop drawn from the flops that match the filters, with random turn and river cards labelled by runout type; status, notes and solver-file reference per flop; CSV import/export; open any flop as a BTN vs BB hand.
 - **Solver imports.** Pio-style range strings, CSV (weights or per-action frequencies) and RangeLab JSON. Imports are validated with error and warning lists and can be viewed in a matrix. Per-action frequencies can drive the postflop model.
 - **Training.** Exercise UI with grading and feedback; adaptive selection (overdue and weak skills first); progress view by type and by skill box.
 - **Settings.** Dark/light theme; colour-blind palette (Okabe–Ito); bucket thresholds; floors; Monte Carlo samples; seed; exact-enumeration limit; backup export/import; remove demo data; delete all data (with confirmation); shortcut list.

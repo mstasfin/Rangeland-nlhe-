@@ -33,6 +33,12 @@ export function SettingsScreen() {
           <span>Preflop weight floor</span><input type="number" step={0.005} min={0} max={0.2} value={s.preflopFloor} onChange={(e) => app.setSettings({ preflopFloor: Math.max(0, Math.min(0.2, Number(e.target.value))) })} />
           <span>Monte Carlo samples</span><input type="number" step={10000} min={1000} value={s.mcSamples} onChange={(e) => app.setSettings({ mcSamples: Math.max(1000, Number(e.target.value)) })} />
           <span>Random seed</span><input type="number" value={s.seed} onChange={(e) => app.setSettings({ seed: Math.floor(Number(e.target.value)) })} />
+          <span>Random flops</span>
+          <select value={s.flopDrawMode} onChange={(e) => app.setSettings({ flopDrawMode: e.target.value as 'deal' | 'class' })}>
+            <option value="deal">Real deal odds · all 22,100 flops equally likely</option>
+            <option value="class">Each of the 1,755 flop classes equally likely</option>
+          </select>
+          <span className="small muted" style={{ gridColumn: '1 / -1' }}>Used by every “Random flop” button. Real deal odds match the table: a rainbow unpaired class (24 flops) comes up 6× as often as a monotone one (4 flops). Class mode over-samples rare textures (monotone, paired, trips) for study. Turn and river cards are always uniform over the cards left in the deck.</span>
           <span>Exact-enumeration limit (work units)</span><input type="number" step={1e6} value={s.exactLimit} onChange={(e) => app.setSettings({ exactLimit: Math.max(1e5, Number(e.target.value)) })} />
         </div>
       </div>

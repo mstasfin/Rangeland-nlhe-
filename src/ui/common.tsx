@@ -1,6 +1,7 @@
 import { ReactNode, useEffect, useState } from 'react';
 import { Card, RANK_CHARS, SUIT_SYMBOLS, rankOf, suitOf, parseCards, cardToString } from '../engine/cards';
 import { uiExport } from './dialogs';
+import { drawFlop, drawNextCard, drawBoardTo, randomCards, FlopDrawMode } from '../engine/flops';
 import { Bucket, BUCKETS, BUCKET_LABELS, BUCKET_LONG } from '../engine/buckets';
 
 export const pct = (x: number, d = 1) => (Number.isFinite(x) ? `${(x * 100).toFixed(d)}%` : '—');
@@ -40,8 +41,10 @@ export function Modal({ title, onClose, children }: { title: string; onClose: ()
  * Card picker: choose exactly `count` cards (or up to `count` when `upTo`).
  * Cards in `used` are disabled (duplicate prevention).
  */
-export function CardPicker({ count, upTo, used, initial, title, onDone, onClose }: {
+export function CardPicker({ count, upTo, used, initial, title, onDone, onClose, random = 'cards', flopMode = 'deal' }: {
   count: number; upTo?: boolean; used: Card[]; initial?: Card[]; title: string; onDone: (cards: Card[]) => void; onClose: () => void;
+  /** random dealing offered: plain cards, a flop (drawn with `flopMode`), or a whole board (flop, then turn, then river) */
+  random?: 'cards' | 'flop' | 'board' | 'none'; flopMode?: FlopDrawMode;
 }) {
   const [chosen, setChosen] = useState<Card[]>(initial ?? []);
   const [text, setText] = useState('');
@@ -64,8 +67,34 @@ export function CardPicker({ count, upTo, used, initial, title, onDone, onClose 
       onDone(cs);
     } catch (e) { setErr((e as Error).message); }
   };
+  const rand = (fn: () => Card[], finish: boolean) => {
+    try {
+      setErr('');
+      const next = fn();
+      setChosen(next);
+      if (finish) onDone(next);
+    } catch (e) { setErr((e as Error).message); }
+  };
+  const fill = () => [...chosen, ...randomCards(count - chosen.length, [...used, ...chosen])];
+  const flop = () => drawFlop({ exclude: used, mode: flopMode });
+  const next1 = () => [...chosen, drawNextCard(chosen, used)];
   return (
     <Modal title={title} onClose={onClose}>
+      {random !== 'none' && (
+        <div className="row wrap" style={{ marginBottom: 8 }}>
+          {random === 'cards' && <button onClick={() => rand(fill, !upTo)} disabled={chosen.length >= count}>Random {count - chosen.length === 1 ? 'card' : `${count - chosen.length} cards`}</button>}
+          {random === 'flop' && <button onClick={() => rand(chosen.length ? fill : flop, true)}>Random flop</button>}
+          {random === 'board' && (
+            <>
+              <button onClick={() => rand(flop, false)}>Random flop</button>
+              <button disabled={chosen.length !== 3} onClick={() => rand(next1, false)}>+ Random turn</button>
+              <button disabled={chosen.length !== 4} onClick={() => rand(next1, false)}>+ Random river</button>
+              <button onClick={() => rand(() => drawBoardTo([], 5, { exclude: used, mode: flopMode }), false)}>Random full board</button>
+            </>
+          )}
+          {random !== 'cards' && <span className="small muted">{flopMode === 'deal' ? 'Flops: real deal odds (22,100)' : 'Flops: each of 1,755 classes equally'} · known cards are skipped</span>}
+        </div>
+      )}
       <div className="picker" style={{ marginBottom: 8 }}>
         {[3, 2, 1, 0].map((s) => RANK_CHARS.split('').reverse().map((_, ri) => {
           const r = 12 - ri;
