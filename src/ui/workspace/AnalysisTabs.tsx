@@ -1,0 +1,115 @@
+import { useMemo, useState } from 'react';
+import { useApp } from '../../store/app';
+import { useWS } from './context';
+import { bucketsAt, maskFor } from '../../engine/session';
+import { summarizeBuckets, BUCKETS, BUCKET_LONG } from '../../engine/buckets';
+import { categoryCounts, CATEGORY_KEY_LABELS, compositionShift, explainBlockers, counterfactualBlockers, listBlockedCombos } from '../../engine/blockers';
+import { boardContext } from '../../engine/handinfo';
+import { NUM_COMBOS } from '../../engine/combos';
+import { parseCards, Card } from '../../engine/cards';
+import { BucketBar, CardText, pct, num } from '../common';
+
+export function BucketsTab() {
+  const app = useApp();
+  const ws = useWS();
+  const { snap, session, opts } = ws;
+  const players = Object.keys(snap.ranges).filter((p) => !snap.folded[p]);
+  const data = useMemo(() => {
+    if (snap.board.length < 3) return null;
+    const ctx = boardContext(snap.board);
+    return players.map((p) => {
+      const mask = maskFor(session, snap.board, p);
+      const assign = bucketsAt(session, snap, p, opts)!;
+      const sum = summarizeBuckets(assign, snap.ranges[p], mask);
+      // nut advantage: weighted share of combos in the top 2% / 10% of all possible holdings by current strength
+      let tot = 0, nut = 0, top10 = 0;
+      for (let i = 0; i < NUM_COMBOS; i++) {
+        if (!mask[i] || ctx.scores[i] < 0) continue;
+        const w = snap.ranges[p][i];
+        if (!(w > 0)) continue;
+        tot += w;
+        if (ctx.scores[i] === ctx.nutScore) nut += w;
+        if (ctx.rawStrength[i] >= 0.9) top10 += w;
+      }
+      return { p, sum, nutShare: tot ? nut / tot : 0, top10: tot ? top10 / tot : 0, nutW: nut, top10W: top10 };
+    });
+  }, [snap, session, opts, players.join()]);
+  if (!data) return <div className="muted">Six-bucket classification starts on the flop. Deal a flop to see CPFS / Thick / Thin / SDV / Draws / Air.</div>;
+  return (
+    <div className="col">
+      {data.map((d) => (
+        <div key={d.p} className="col">
+          <b>{d.p}{session.seats.find((s) => s.position === d.p)?.isHero ? ' (hero)' : ''}</b>
+          <BucketBar shares={d.sum.weighted} />
+          <table className="t">
+            <thead><tr><th>Bucket</th><th className="num">Weighted</th><th className="num">Raw</th><th className="num">Share</th></tr></thead>
+            <tbody>{BUCKETS.map((b) => <tr key={b} className="clickable" onClick={() => app.set({ filter: { op: 'pred', pred: { p: 'bucket', bucket: b } }, viewPos: d.p })}><td><i className={`bg-${b}`} style={{ display: 'inline-block', width: 10, height: 10, marginRight: 4 }} />{BUCKET_LONG[b]}</td><td className="num">{num(d.sum.weighted[b], 1)}</td><td className="num">{d.sum.raw[b]}</td><td className="num">{pct(d.sum.total ? d.sum.weighted[b] / d.sum.total : 0)}</td></tr>)}</tbody>
+          </table>
+          <div className="small">Nut share: <b>{pct(d.nutShare)}</b> ({num(d.nutW, 1)}w) · Top-10%-strength share: <b>{pct(d.top10)}</b> ({num(d.top10W, 1)}w)</div>
+        </div>
+      ))}
+      {data.length === 2 && (
+        <div className="notice info small">
+          Nut advantage (current nuts / top-10% holdings, weighted share): {data[0].p} {pct(data[0].top10)} vs {data[1].p} {pct(data[1].top10)} → {data[0].top10 > data[1].top10 ? data[0].p : data[1].p} has the stronger top end. For overall range advantage run “Equity → Range vs range”.
+        </div>
+      )}
+      <div className="muted small">Click a bucket row to filter the matrix to it. Each combo has exactly one primary bucket; tags overlap. Bucket rules depend on board, SPR, the opposing range and the opponent's calling tendency; thresholds are editable in Settings; individual combos can be overridden in the inspector.</div>
+    </div>
+  );
+}
+
+export function BlockersTab() {
+  const ws = useWS();
+  const { snap, session, opts } = ws;
+  const [alt, setAlt] = useState('AhKc, AsJs, 9s8s, QhJh');
+  const hero = session.heroCards;
+  const villain = ws.session.seats.find((s) => s.position === ws.pos)?.isHero ? Object.keys(snap.ranges).find((p) => p !== ws.pos) ?? ws.pos : ws.pos;
+  const range = snap.ranges[villain];
+  const base = ws.baseMask;
+  const assign = useMemo(() => (snap.board.length >= 3 ? bucketsAt(session, snap, villain, opts) : null), [session, snap, villain, opts]);
+  const counts = useMemo(() => (snap.board.length >= 3 ? categoryCounts(snap.board, hero, session.deadCards, range) : null), [snap.board, hero, session.deadCards, range]);
+  if (hero.length !== 2) return <div className="muted">Enter hero cards (Setup) to analyse blockers.</div>;
+  const blocked = listBlockedCombos(range, base, hero);
+  const blockedW = blocked.reduce((s, b) => s + b.weight, 0);
+  let byBoard = 0;
+  for (let i = 0; i < NUM_COMBOS; i++) if (!base[i] && range[i] > 0) byBoard++;
+  const expl = assign ? explainBlockers(snap.board, hero, range, assign, base) : null;
+  const shift = assign ? compositionShift(range, assign, base, hero) : null;
+  let cands: Card[][] = [];
+  try { cands = [hero, ...alt.split(',').map((t) => parseCards(t.trim())).filter((c) => c.length === 2 && !c.some((x) => snap.board.includes(x)))]; } catch { cands = [hero]; }
+  const cf = assign ? counterfactualBlockers(snap.board, cands, range, assign, base) : [];
+  return (
+    <div className="col">
+      <div className="small">Opponent range analysed: <b>{villain}</b> at step {ws.idx}. Hero: <CardText cards={hero} />. {session.mode === 'range' && <span className="warn">Mode B: hero cards are not removed from ranges elsewhere; this tab shows what they WOULD block.</span>}</div>
+      <div className="kv">
+        <span>Blocked by hero</span><span>{blocked.length} combos · {num(blockedW)} weighted</span>
+        <span>Blocked by board/dead</span><span>{byBoard} combos with weight</span>
+      </div>
+      {counts && (
+        <table className="t">
+          <thead><tr><th>Category</th><th className="num" title="Possible given board/dead, ignoring hero">Theoretical</th><th className="num">Hero blocks</th><th className="num">Remaining</th><th className="num">In range before → after</th></tr></thead>
+          <tbody>{counts.map((c) => <tr key={c.key}><td>{CATEGORY_KEY_LABELS[c.key]}</td><td className="num">{c.theoretical}</td><td className="num">{c.blockedByHero}</td><td className="num">{c.remaining}</td><td className="num">{num(c.weightedBefore, 1)} → {num(c.weightedAfter, 1)}</td></tr>)}</tbody>
+        </table>
+      )}
+      {expl && shift && (
+        <div className="panel" style={{ background: 'var(--panel2)' }}>
+          <b>{expl.headline}</b>
+          <ul className="small" style={{ paddingLeft: 18, margin: '4px 0' }}>{expl.lines.map((l, i) => <li key={i}>{l}</li>)}</ul>
+          <div className="grid2"><div><div className="small muted">Before removal</div><BucketBar shares={shift.before} /></div><div><div className="small muted">After removal</div><BucketBar shares={shift.after} /></div></div>
+        </div>
+      )}
+      {blocked.length > 0 && <details><summary>Blocked combos ({blocked.length})</summary><div className="mono small">{blocked.map((b) => `${b.label} ${pct(b.weight, 0)}`).join(' · ')}</div></details>}
+      {assign && (
+        <div className="col">
+          <h4>Counterfactual hero holdings</h4>
+          <input value={alt} onChange={(e) => setAlt(e.target.value)} placeholder="AhKc, AsJs, …" />
+          <table className="t">
+            <thead><tr><th>Hand</th><th className="num">Removes</th><th className="num">Value share after</th><th className="num">Air+draw share after</th><th className="num">Nut combos left</th><th className="num">Eq (river)</th></tr></thead>
+            <tbody>{cf.map((r) => <tr key={r.label}><td className="mono">{r.label}</td><td className="num">{num(r.removed)}</td><td className="num">{pct(r.valueShareAfter)}</td><td className="num">{pct(r.bluffShareAfter)}</td><td className="num">{num(r.nutCombosRemaining, 1)}</td><td className="num">{r.equityVsRange === null ? '—' : pct(r.equityVsRange)}</td></tr>)}</tbody>
+          </table>
+          <div className="muted small">Value = CPFS+Thick+Thin; bluffs = Air+Draws of the opponent's assigned range. A better bluff-catcher removes value and leaves bluffs. Blockers never make an action profitable on their own.</div>
+        </div>
+      )}
+    </div>
+  );
+}
