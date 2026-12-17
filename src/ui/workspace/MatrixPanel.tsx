@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { uiConfirm, uiPrompt } from '../dialogs';
 import { useApp, ColorMode } from '../../store/app';
 import { useWS } from './context';
 import { RangeMatrix, MatrixLegend } from '../RangeMatrix';
@@ -28,9 +29,9 @@ export function MatrixPanel() {
     else if (how === 'add') { classes.forEach((c) => cur.add(c)); app.set({ selClasses: [...cur] }); }
     else { classes.forEach((c) => (cur.has(c) ? cur.delete(c) : cur.add(c))); app.set({ selClasses: [...cur] }); }
   };
-  const edit = (factor: number, reason: string) => {
+  const edit = async (factor: number, reason: string) => {
     if (!selCombos.length) return;
-    if (factor === 0 && !confirm(`Permanently set ${selCombos.length} combos (${sel.map((c) => CLASS_NAMES[c]).join(', ')}) to weight 0 for ${ws.pos}? This is recorded in the hand history and can be undone.`)) return;
+    if (factor === 0 && !(await uiConfirm(`Permanently set ${selCombos.length} combos (${sel.map((c) => CLASS_NAMES[c]).join(', ')}) to weight 0 for ${ws.pos}? This is recorded in the hand history and can be undone.`, { ok: 'Remove', danger: true }))) return;
     ws.insertEvent({ id: evId(), kind: 'rangeEdit', position: ws.pos, factor: selCombos.map((i) => [i, factor]), reason });
   };
   const isHero = ws.session.seats.find((s) => s.position === ws.pos)?.isHero;
@@ -80,8 +81,8 @@ export function MatrixPanel() {
         </div>
       )}
       <div className="row">
-        <button className="small" onClick={() => {
-          const name = prompt('Save this range snapshot to the Range Library as:', `${ws.session.name} — ${ws.pos} — ${ws.snap.label}`);
+        <button className="small" onClick={async () => {
+          const name = await uiPrompt('Save this range snapshot to the Range Library as:', `${ws.session.name} — ${ws.pos} — ${ws.snap.label}`);
           if (!name) return;
           app.savePreset({ id: uid(), name, notation: rangeToNotation(effectiveWeights(ws.weights, ws.mask)), source: 'user', category: 'Snapshot', description: `Saved from hand "${ws.session.name}", step ${ws.idx}: ${ws.snap.label}`, createdAt: Date.now() });
           app.notify('Snapshot saved to Range Library');

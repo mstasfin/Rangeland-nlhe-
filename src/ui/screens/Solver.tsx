@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { uiConfirm } from '../dialogs';
 import { useApp } from '../../store/app';
 import { importPioRange, importSolverCSV, importSolverJSON, ImportResult, referenceWeights } from '../../engine/solver';
 import { RangeMatrix } from '../RangeMatrix';
@@ -65,7 +66,7 @@ export function Solver() {
                 <td>{r.name}<div className="small muted">{r.source} · {r.board || 'preflop'} · {r.node}</div></td>
                 <td className="small">{r.ranges.length} range(s), {r.actions.length} action(s)</td>
                 <td><button className="small" onClick={(e) => { e.stopPropagation(); download(`${r.name}.json`, JSON.stringify(r, null, 2)); }}>Export</button>
-                  <button className="small danger" onClick={(e) => { e.stopPropagation(); if (confirm('Delete reference?')) app.deleteSolverRef(r.id); }}>✕</button></td>
+                  <button className="small danger" onClick={async (e) => { e.stopPropagation(); if (await uiConfirm('Delete reference?')) app.deleteSolverRef(r.id); }}>✕</button></td>
               </tr>
             ))}
           </tbody></table>

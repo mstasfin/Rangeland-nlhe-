@@ -18,6 +18,17 @@ npm run preview      # serve the production build, http://localhost:4173
 
 The production build is a static site (`dist/`) and can be hosted anywhere. It uses relative paths, so a sub-folder works too.
 
+## Claude artifact version
+
+The same production build runs as a private Claude artifact. Inside that sandboxed frame, native `confirm`/`prompt`/`alert` dialogs, file downloads and service workers are blocked, so:
+- confirmations and prompts use in-page dialogs;
+- every export opens a dialog with **Copy** and a **Download file** attempt;
+- the service worker registers only when the app runs top-level, not in a frame.
+
+IndexedDB storage stays in the viewer's own browser; if it is unavailable, a red banner says so.
+
+To update the artifact: run `npm run build`, then republish the files in `dist/` (except `sw.js`).
+
 ## Tests
 
 ```bash

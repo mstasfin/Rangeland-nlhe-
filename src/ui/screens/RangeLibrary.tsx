@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { uiConfirm, uiAlert } from '../dialogs';
 import { useApp } from '../../store/app';
 import { RangeMatrix } from '../RangeMatrix';
 import { parseRange, rangeToNotation, rangeToCSV, rangeFromCSV, tryParseRange } from '../../engine/parser';
@@ -67,7 +68,7 @@ export function RangeLibrary() {
               // CSV if the first line is a "combo,weight"-style header, otherwise range notation
               w = /^\s*(combo|hand)\s*[,;\t]/i.test(t) ? rangeFromCSV(t) : parseRange(t);
               setSelId(null); update(w); setName('Imported range');
-            } catch (e) { alert((e as Error).message); }
+            } catch (e) { void uiAlert((e as Error).message); }
           }}>Import</button>
           <button onClick={() => download('rangelab-ranges.json', JSON.stringify(app.presets.filter((p) => p.source !== 'illustrative'), null, 2))}>Export mine</button>
         </div>
@@ -122,7 +123,7 @@ export function RangeLibrary() {
           <button onClick={() => download(`${name || 'range'}.txt`, rangeToNotation(weights), 'text/plain')}>Export notation</button>
           <button onClick={() => download(`${name || 'range'}.csv`, rangeToCSV(weights), 'text/csv')}>Export CSV</button>
           <button onClick={() => { navigator.clipboard?.writeText(rangeToNotation(weights)); app.notify('Copied'); }}>Copy</button>
-          {preset?.source === 'user' && <button className="danger" onClick={() => { if (confirm('Delete this range?')) { app.deletePreset(preset.id); setSelId(null); } }}>Delete</button>}
+          {preset && preset.source !== 'illustrative' && <button className="danger" onClick={async () => { if (await uiConfirm('Delete this range?')) { app.deletePreset(preset.id); setSelId(null); } }}>Delete</button>}
         </div>
         <div className="muted small">Format: comma-separated tokens; optional weight suffix “:0.5” or “:50%”; explicit combos like AsKs; ranges 22+, A2s+, 77-55, T9s-65s; bracket groups [50]AKo,AQo[/50]. See docs/RANGE_FORMAT.md.</div>
       </div>

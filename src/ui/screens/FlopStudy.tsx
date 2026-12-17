@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { uiAlert } from '../dialogs';
 import { useApp, FlopStudyEntry } from '../../store/app';
 import { flopClasses, flopId, randomFlop, parseFlopId } from '../../engine/flops';
 import { RANK_CHARS } from '../../engine/cards';
@@ -55,7 +56,7 @@ export function FlopStudy() {
               } catch { bad++; }
             }
             app.notify(`Imported ${n} flop rows${bad ? `, ${bad} invalid rows skipped` : ''}`);
-          } catch (e) { alert((e as Error).message); }
+          } catch (e) { void uiAlert((e as Error).message); }
         }}>Import CSV</button>
       </div>
       <div className="grid2" style={{ gridTemplateColumns: '1fr minmax(280px, 380px)', alignItems: 'start' }}>

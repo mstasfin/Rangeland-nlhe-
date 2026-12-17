@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { uiConfirm, uiPrompt } from '../dialogs';
 import { useApp } from '../../store/app';
 import { useWS } from './context';
 import { HandEvent, activeEvents } from '../../engine/session';
@@ -14,8 +15,8 @@ export function Timeline() {
   const events = activeEvents(session);
   const [editing, setEditing] = useState<string | null>(null);
   const line = session.lines.find((l) => l.id === session.activeLine)!;
-  const branch = () => {
-    const name = prompt('Name for the new line (branch from the current step):', `Alt line ${session.lines.length}`);
+  const branch = async () => {
+    const name = await uiPrompt('Name for the new line (branch from the current step):', `Alt line ${session.lines.length}`);
     if (!name) return;
     const at = ws.snap.index + 1;
     const id = uid();
@@ -41,8 +42,8 @@ export function Timeline() {
           {session.lines.map((l) => <option key={l.id} value={l.id}>{l.name} ({l.events.length})</option>)}
         </select>
         <button className="small" onClick={branch} title="Copy events up to the current step into a new alternative line">Branch here</button>
-        <button className="small" onClick={() => { const n = prompt('Rename line', line.name); if (n) app.updateSession((x) => { x.lines.find((l) => l.id === x.activeLine)!.name = n; return x; }); }}>Rename</button>
-        {session.lines.length > 1 && <button className="small danger" onClick={() => { if (confirm(`Delete line "${line.name}"?`)) app.updateSession((x) => { x.lines = x.lines.filter((l) => l.id !== x.activeLine); x.activeLine = x.lines[0].id; return x; }); }}>Delete line</button>}
+        <button className="small" onClick={async () => { const n = await uiPrompt('Rename line', line.name); if (n) app.updateSession((x) => { x.lines.find((l) => l.id === x.activeLine)!.name = n; return x; }); }}>Rename</button>
+        {session.lines.length > 1 && <button className="small danger" onClick={async () => { if (await uiConfirm(`Delete line "${line.name}"?`, { ok: 'Delete', danger: true })) app.updateSession((x) => { x.lines = x.lines.filter((l) => l.id !== x.activeLine); x.activeLine = x.lines[0].id; return x; }); }}>Delete line</button>}
       </div>
       <div className="scroll" style={{ maxHeight: 420 }}>
         {snaps.map((s, k) => {
@@ -55,7 +56,7 @@ export function Timeline() {
                 {ev && ev.kind === 'action' && ev.model && <span className="badge user" title="Custom action model">model</span>}
                 {ev && ev.kind === 'action' && ev.preflopNotation && <span className="badge user">override</span>}
                 {ev && <button className="small" onClick={(e) => { e.stopPropagation(); setEditing(editing === ev.id ? null : ev.id); }} aria-label="Edit event">✎</button>}
-                {ev && <button className="small" onClick={(e) => { e.stopPropagation(); if (confirm('Remove this event? Later events are recalculated (and may become invalid).')) ws.removeEvent(ev.id); }} aria-label="Remove event">✕</button>}
+                {ev && <button className="small" onClick={async (e) => { e.stopPropagation(); if (await uiConfirm('Remove this event? Later events are recalculated (and may become invalid).', { ok: 'Remove', danger: true })) ws.removeEvent(ev.id); }} aria-label="Remove event">✕</button>}
               </div>
               {ev && editing === ev.id && <EventEditor ev={ev} onDone={() => setEditing(null)} />}
             </div>

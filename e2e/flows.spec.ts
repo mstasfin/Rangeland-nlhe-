@@ -95,3 +95,27 @@ test('hand building: new hand, actions, flop, undo, persistence across reload', 
   if (isMobile) await page.locator('.ws-mobile-tabs').getByRole('button', { name: 'Timeline' }).click();
   expect(errors).toEqual([]);
 });
+
+test('in-page dialogs replace native confirm/prompt and file downloads', async ({ page }) => {
+  const errors = trackErrors(page);
+  let nativeDialog = false;
+  page.on('dialog', (d) => { nativeDialog = true; void d.dismiss(); });
+  await page.goto('/');
+  await nav(page, 'Dashboard');
+  // export shows a copyable dialog
+  await page.getByRole('button', { name: 'Export', exact: true }).first().click();
+  const dlg = page.getByRole('dialog');
+  await expect(dlg.locator('textarea')).toHaveValue(/schemaVersion/);
+  await dlg.getByRole('button', { name: 'Close' }).click();
+  // delete asks in-page; cancel keeps the hand
+  const rows = page.locator('table.t tbody tr');
+  const before = await rows.count();
+  await page.getByRole('button', { name: 'Delete', exact: true }).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
+  await expect(rows).toHaveCount(before);
+  await page.getByRole('button', { name: 'Delete', exact: true }).first().click();
+  await page.getByRole('dialog').getByRole('button', { name: 'OK' }).click();
+  await expect(rows).toHaveCount(before - 1);
+  expect(nativeDialog).toBe(false);
+  expect(errors).toEqual([]);
+});

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { uiConfirm } from '../dialogs';
 import { useApp } from '../../store/app';
 import { PlayerProfile, STAT_KEYS, STAT_LABELS, TENDENCY_KEYS, TENDENCY_LABELS, dataConfidence, PROFILE_TEMPLATES, makeProfileFromTemplate } from '../../engine/profiles';
 import { uid } from '../../engine/factory';
@@ -29,7 +30,7 @@ export function Profiles() {
         <div className="row">
           <input value={p.name} onChange={(e) => upd((x) => (x.name = e.target.value))} className="grow" aria-label="Profile name" />
           <SourceBadge source={p.source} />
-          {p.source === 'user' && !p.id.startsWith('tmpl-') && <button className="danger small" onClick={() => { if (confirm('Delete profile?')) { app.deleteProfile(p.id); setSelId(app.profiles[0].id); } }}>Delete</button>}
+          {p.source === 'user' && !p.id.startsWith('tmpl-') && <button className="danger small" onClick={async () => { if (await uiConfirm('Delete profile?')) { app.deleteProfile(p.id); setSelId(app.profiles[0].id); } }}>Delete</button>}
           {p.id.startsWith('tmpl-') && <button className="small" onClick={() => app.deleteProfile(p.id)}>Reset template</button>}
         </div>
         <div className="notice small">Archetype numbers are editable assumptions, not measured population statistics for any casino. {conf.message}</div>

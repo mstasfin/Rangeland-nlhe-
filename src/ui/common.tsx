@@ -1,5 +1,6 @@
 import { ReactNode, useEffect, useState } from 'react';
 import { Card, RANK_CHARS, SUIT_SYMBOLS, rankOf, suitOf, parseCards, cardToString } from '../engine/cards';
+import { uiExport } from './dialogs';
 import { Bucket, BUCKETS, BUCKET_LABELS, BUCKET_LONG } from '../engine/buckets';
 
 export const pct = (x: number, d = 1) => (Number.isFinite(x) ? `${(x * 100).toFixed(d)}%` : '—');
@@ -118,13 +119,9 @@ export function SourceBadge({ source }: { source: string }) {
   return <span className={`badge ${cls}`}>{label}</span>;
 }
 
+/** Export text: shows it in a dialog with Copy and Download (downloads may be blocked in sandboxed frames). */
 export function download(name: string, text: string, type = 'application/json') {
-  const blob = new Blob([text], { type });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = name;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  void uiExport(name, text, type);
 }
 
 export function readFile(accept: string): Promise<string> {

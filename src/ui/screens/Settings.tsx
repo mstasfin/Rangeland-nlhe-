@@ -1,4 +1,5 @@
 import { Fragment } from 'react';
+import { uiConfirm, uiAlert } from '../dialogs';
 import { useApp, DEFAULT_SETTINGS } from '../../store/app';
 import { DEFAULT_THRESHOLDS, BucketThresholds } from '../../engine/buckets';
 import * as db from '../../storage/db';
@@ -53,11 +54,11 @@ export function SettingsScreen() {
           <button onClick={async () => {
             try {
               const raw = JSON.parse(await readFile('.json'));
-              const replace = confirm('Replace all current data with the backup? (Cancel = merge into current data)');
+              const replace = await uiConfirm('Replace all current data with the backup, or merge the backup into your current data?', { title: 'Import backup', ok: 'Replace everything', cancel: 'Merge', danger: true });
               const r = await db.importBackup(raw, replace ? 'replace' : 'merge');
               await app.reloadAll();
               app.notify(`Backup imported: ${Object.entries(r.counts).map(([k, v]) => `${v} ${k}`).join(', ')}`);
-            } catch (e) { alert(`Import failed: ${(e as Error).message}`); }
+            } catch (e) { void uiAlert(`Import failed: ${(e as Error).message}`); }
           }}>Import backup…</button>
           <button onClick={async () => {
             const demos = app.sessions.filter((x) => x.isDemo);
@@ -66,7 +67,7 @@ export function SettingsScreen() {
           }}>Remove demo data</button>
           <button onClick={() => app.setSettings(DEFAULT_SETTINGS)}>Reset settings</button>
           <button className="danger" onClick={async () => {
-            if (!confirm('Delete ALL hands, ranges, profiles, observations, solver imports, training history and settings? Export a backup first. This cannot be undone.')) return;
+            if (!(await uiConfirm('Delete ALL hands, ranges, profiles, observations, solver imports, training history and settings? Export a backup first. This cannot be undone.', { title: 'Delete all data', ok: 'Delete everything', danger: true }))) return;
             await db.resetAll();
             await db.setKV('demoSeeded', true);
             app.set({ session: null, settings: DEFAULT_SETTINGS });

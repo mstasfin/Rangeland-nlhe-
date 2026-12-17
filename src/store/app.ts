@@ -37,6 +37,7 @@ export interface FlopStudyEntry { id: string; status: 'new' | 'studying' | 'done
 
 interface State {
   ready: boolean;
+  storageError: boolean;
   screen: Screen;
   settings: Settings;
   profiles: PlayerProfile[];
@@ -93,6 +94,7 @@ const safe = (p: Promise<unknown>) => p.catch((e) => console.warn('storage error
 
 export const useApp = create<State>((set, get) => ({
   ready: false,
+  storageError: false,
   screen: 'dashboard',
   settings: DEFAULT_SETTINGS,
   profiles: builtinProfiles(),
@@ -126,6 +128,7 @@ export const useApp = create<State>((set, get) => ({
       set({ session: s, screen: s || screen !== 'workspace' ? screen : 'dashboard' });
     } catch (e) {
       console.warn('IndexedDB unavailable; running without persistence', e);
+      set({ storageError: true });
     }
     set({ ready: true });
   },

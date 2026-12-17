@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { uiConfirm, uiAlert } from '../dialogs';
 import { useApp } from '../../store/app';
 import { newSession, uid, demoSession } from '../../engine/factory';
 import { POSITIONS } from '../../engine/game';
@@ -32,7 +33,7 @@ export function Dashboard() {
               const list = Array.isArray(data) ? data : [data];
               for (const raw of list) { const s = migrateSession(raw); app.openSession({ ...s, id: uid() }); }
               app.notify(`Imported ${list.length} hand(s)`);
-            } catch (e) { alert(`Import failed: ${(e as Error).message}`); }
+            } catch (e) { void uiAlert(`Import failed: ${(e as Error).message}`); }
           }}>Import hand JSON</button>
           {!app.sessions.some((s) => s.isDemo) && <button onClick={() => app.openSession(demoSession())}>Load demo hand</button>}
         </div>
@@ -49,7 +50,7 @@ export function Dashboard() {
                 <td className="row" style={{ flexWrap: 'nowrap' }}>
                   <button className="small" onClick={() => app.openSession({ ...structuredClone(s), id: uid(), name: `${s.name} (copy)`, isDemo: false, createdAt: Date.now() })}>Duplicate</button>
                   <button className="small" onClick={() => download(`${s.name.replace(/[^\w-]+/g, '_')}.json`, JSON.stringify(s, null, 2))}>Export</button>
-                  <button className="small danger" onClick={() => { if (confirm(`Delete "${s.name}"?`)) app.deleteSession(s.id); }}>Delete</button>
+                  <button className="small danger" onClick={async () => { if (await uiConfirm(`Delete "${s.name}"?`)) app.deleteSession(s.id); }}>Delete</button>
                 </td>
               </tr>
             ))}

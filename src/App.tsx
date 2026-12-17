@@ -9,6 +9,7 @@ import { Solver } from './ui/screens/Solver';
 import { FlopStudy } from './ui/screens/FlopStudy';
 import { Training } from './ui/screens/Training';
 import { SettingsScreen } from './ui/screens/Settings';
+import { DialogHost } from './ui/dialogs';
 
 const NAV: [Screen, string][] = [
   ['dashboard', 'Dashboard'], ['workspace', 'Hand workspace'], ['library', 'Range library'], ['equity', 'Equity calculator'],
@@ -35,6 +36,7 @@ export function App() {
         <div className="disclaimer">Study tool only. Not for use during live play. Presets are illustrative, not GTO.</div>
       </nav>
       <main className={`main ${screen === 'workspace' ? 'ws-main' : ''}`}>
+        {app.storageError && <div className="notice error" style={{ marginBottom: 8 }}>Browser storage (IndexedDB) is unavailable here, so nothing you do will be saved after this page closes. Use Settings → Export full backup to keep your work.</div>}
         {screen === 'dashboard' && <Dashboard />}
         {screen === 'workspace' && <Workspace />}
         {screen === 'library' && <RangeLibrary />}
@@ -46,6 +48,7 @@ export function App() {
         {screen === 'settings' && <SettingsScreen />}
       </main>
       {app.toast && <div className="toast" role="status">{app.toast}</div>}
+      <DialogHost />
     </div>
   );
 }

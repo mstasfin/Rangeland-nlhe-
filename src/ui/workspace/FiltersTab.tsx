@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { uiConfirm } from '../dialogs';
 import { useApp } from '../../store/app';
 import { useWS } from './context';
 import { FilterExpr, Predicate, filterToEdit, describeFilter, CommitMode } from '../../engine/filters';
@@ -45,13 +46,13 @@ export function FiltersTab() {
   const [scale, setScale] = useState(0.5);
   let n = 0, w = 0, tw = 0;
   if (ws.filterMatch) for (let i = 0; i < NUM_COMBOS; i++) if (ws.mask[i]) { tw += ws.weights[i]; if (ws.filterMatch[i] && ws.weights[i] > 0) { n++; w += ws.weights[i]; } }
-  const commit = () => {
+  const commit = async () => {
     if (!ws.filterMatch) return;
     const f = filterToEdit(ws.filterMatch, mode, scale);
     const changed: [number, number][] = [];
     for (let i = 0; i < NUM_COMBOS; i++) if (f[i] !== 1 && ws.weights[i] > 0) changed.push([i, f[i]]);
     const what = mode === 'keepMatching' ? 'keep only matching combos' : mode === 'removeMatching' ? 'remove matching combos' : `scale matching combos ×${scale}`;
-    if (!confirm(`COMMIT (permanent, recorded in the hand history): ${what} for ${ws.pos}. ${changed.length} combos change. Continue?`)) return;
+    if (!(await uiConfirm(`Permanent, recorded in the hand history: ${what} for ${ws.pos}. ${changed.length} combos change.`, { title: 'Commit filter?', ok: 'Commit' }))) return;
     ws.insertEvent({ id: evId(), kind: 'rangeEdit', position: ws.pos, factor: changed, reason: `Filter commit (${what}): ${describeFilter(expr)}` });
     app.notify('Filter committed as a range edit event');
   };
