@@ -47,7 +47,7 @@ export function MatrixPanel() {
     // a sub-bucket's own colour wins over its parent's when both are highlighted
     const order = [...hl].sort((a, b) => Number(a.startsWith('p:') || a.startsWith('e:')) - Number(b.startsWith('p:') || b.startsWith('e:')));
     for (let i = 0; i < 1326; i++) {
-      if (!ws.mask[i]) continue;
+      if (!ws.mask[i] || !(ws.weights[i] > 0)) continue; // only combos that are in this range
       for (const k of order) {
         const hit = k.startsWith('e:') ? ws.assignments?.[i]?.bucket === k.slice(2) : drillMatches(drill?.[i] ?? null, k);
         if (hit) { out[i] = hlColor(k); const c = counts[k] ?? (counts[k] = { w: 0, r: 0 }); if (ws.weights[i] > 0) { c.w += ws.weights[i]; c.r++; } break; }

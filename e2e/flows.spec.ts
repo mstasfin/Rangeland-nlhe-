@@ -298,6 +298,8 @@ test('edit a seat range in the matrix, then colour a bucket / sub-bucket from th
   await expect(mp.getByRole('button', { name: 'Clear highlight' })).toBeVisible();
   await expect(mp.locator('.hl-chip', { hasText: 'Total' })).toBeVisible();
   expect(await mp.locator('.matrix .cell.matched').count()).toBeGreaterThan(0);
+  // only combos in the seat's range are coloured: every highlighted cell has a weight > 0
+  expect(await mp.locator('.matrix .cell.matched:not(:has(.w))').count()).toBe(0);
   expect(await mp.locator('.matrix .cell.hl-off').count()).toBeGreaterThan(100);
   await page.screenshot({ path: `test-results/shots/${test.info().project.name}-highlight.png`, fullPage: !mobile });
   await mp.getByRole('button', { name: 'Clear highlight' }).click();
