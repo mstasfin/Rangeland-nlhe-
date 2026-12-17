@@ -130,9 +130,10 @@ export function MatrixPanel() {
         <div className="tabs" style={{ margin: 0, border: 'none' }}>
           {tracked.map((p) => {
             const hero = ws.session.seats.find((s) => s.position === p)?.isHero;
-            return <button key={p} className={p === ws.pos ? 'active' : ''} onClick={() => app.set({ viewPos: p, selCombo: null })}>{p}{hero ? (ws.session.mode === 'actual' ? ' (hero, perceived)' : ' (hero range)') : ''}{ws.snap.folded[p] ? ' ✕' : ''}</button>;
+            return <button key={p} className={`${p === ws.pos ? 'active' : ''} ${p === ws.toAct ? 'to-act' : ''}`} onClick={() => app.set({ viewPos: p, selCombo: null })} title={p === ws.toAct ? `${p} is next to act` : undefined}>{p === ws.toAct && <span className="act-dot" aria-label="to act">▶ </span>}{p}{hero ? (ws.session.mode === 'actual' ? ' (hero, perceived)' : ' (hero range)') : ''}{ws.snap.folded[p] ? ' ✕' : ''}</button>;
           })}
         </div>
+        <label className="small" title="After each action the matrix switches to the player who is next to act"><input type="checkbox" checked={app.settings.followAction ?? true} onChange={(e) => app.setSettings({ followAction: e.target.checked })} /> Follow action</label>
         <span className="spacer" />
         <select value={app.colorMode} onChange={(e) => app.set({ colorMode: e.target.value as ColorMode, highlight: null })} aria-label="Color mode">
           {MODES.map(([m, l], i) => <option key={m} value={m}>{i + 1}. {l}</option>)}

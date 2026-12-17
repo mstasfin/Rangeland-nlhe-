@@ -33,10 +33,12 @@ export interface Settings {
   comboPopup: boolean;
   /** number shown in each matrix cell */
   cellLabel: 'combos' | 'weight' | 'both';
+  /** the matrix switches to the player who is next to act after every action */
+  followAction: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
-  theme: 'dark', colorblind: false, thresholds: DEFAULT_THRESHOLDS, floor: 0.01, preflopFloor: 0, mcSamples: 200000, seed: 12345, exactLimit: 3e7, flopDrawMode: 'deal', comboPopup: true, cellLabel: 'combos',
+  theme: 'dark', colorblind: false, thresholds: DEFAULT_THRESHOLDS, floor: 0.01, preflopFloor: 0, mcSamples: 200000, seed: 12345, exactLimit: 3e7, flopDrawMode: 'deal', comboPopup: true, cellLabel: 'combos', followAction: true,
 };
 
 export interface FlopStudyEntry { id: string; status: 'new' | 'studying' | 'done'; notes: string; pioFile: string; updatedAt: number }

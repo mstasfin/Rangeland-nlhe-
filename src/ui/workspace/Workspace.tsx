@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../../store/app';
-import { replay, maskFor, bucketsAt, activeEvents, HandEvent, ReplayOptions } from '../../engine/session';
+import { replay, maskFor, bucketsAt, activeEvents, HandEvent, ReplayOptions, nextDecision } from '../../engine/session';
 import { possibleMask, rangeStats } from '../../engine/range';
 import { evaluateFilter } from '../../engine/filters';
 import { WS, WSCtx, EquityOverlay } from './context';
@@ -28,6 +28,14 @@ export function Workspace() {
   const idx = app.cursor === null ? snaps.length - 1 : Math.max(0, Math.min(app.cursor, snaps.length - 1));
   const snap = snaps[idx];
   const tracked = snap ? Object.keys(snap.ranges) : [];
+  /** who acts next at this step (null when a card is due or the hand is over) */
+  const toAct = useMemo(() => { try { return snap ? nextDecision(snap).legal?.position ?? null : null; } catch { return null; } }, [snap]);
+  // follow the action: when the step changes (an action is added, undone or the cursor moves), show the player to act
+  const stepKey = `${idx}|${activeEvents(session).map((e) => e.id).join(',')}`;
+  useEffect(() => {
+    if (!app.settings.followAction || !toAct || !tracked.includes(toAct) || snap?.folded[toAct]) return;
+    if (app.viewPos !== toAct) app.set({ viewPos: toAct, selCombo: null });
+  }, [stepKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const pos = app.viewPos && tracked.includes(app.viewPos) ? app.viewPos : tracked.find((p) => !session.seats.find((s) => s.position === p)?.isHero) ?? tracked[0];
 
   const weights = snap && pos ? snap.ranges[pos] : new Float64Array(1326);
@@ -91,7 +99,7 @@ export function Workspace() {
   }
   const ctx: WSCtx = {
     session, rep, snaps, idx, snap, atEnd: idx === snaps.length - 1, pos, weights, mask, baseMask, assignments, actionFactor,
-    filterMatch, equity: equity && equity.key === `${idx}:${pos}` ? equity : null, setEquity, profiles, opts,
+    toAct, filterMatch, equity: equity && equity.key === `${idx}:${pos}` ? equity : null, setEquity, profiles, opts,
     insertEvent, insertEvents, replaceEvent, removeEvent, truncateFrom,
   };
   const st = rangeStats(weights, mask);

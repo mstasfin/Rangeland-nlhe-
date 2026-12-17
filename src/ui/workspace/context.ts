@@ -13,6 +13,8 @@ export interface WSCtx {
   snap: Snapshot;
   atEnd: boolean;
   pos: string;              // viewed position
+  /** player to act next at this step, or null */
+  toAct: string | null;
   weights: Float64Array;    // raw weights of pos at snap
   mask: Uint8Array;         // possible combos for pos
   baseMask: Uint8Array;     // board + dead only

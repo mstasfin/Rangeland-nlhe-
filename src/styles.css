@@ -212,3 +212,4 @@ tr.tot td { font-weight: 700; border-top: 2px solid var(--border); }
 :root.light .cell .cnt { text-shadow: 0 0 3px #fffc; }
 @media (width <= 860px) { .cell .cnt { font-size: .72em; right: 1px; } .cell .cnt.left { display: none; } }
 @media (width <= 860px) { .cell .w.eqv { display: block; font-size: .72em; right: 1px; } }
+.tabs button .act-dot { color: var(--sel); font-size: .8em; }

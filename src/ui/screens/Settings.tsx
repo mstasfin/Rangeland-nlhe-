@@ -41,6 +41,8 @@ export function SettingsScreen() {
           <span className="small muted" style={{ gridColumn: '1 / -1' }}>Used by every “Random flop” button. Real deal odds match the table: a rainbow unpaired class (24 flops) comes up 6× as often as a monotone one (4 flops). Class mode over-samples rare textures (monotone, paired, trips) for study. Turn and river cards are always uniform over the cards left in the deck.</span>
           <span>Combo pop-up</span>
           <label><input type="checkbox" checked={s.comboPopup} onChange={(e) => app.setSettings({ comboPopup: e.target.checked })} /> Clicking a range-matrix cell opens a pop-up with its suit combos</label>
+          <span>Follow action</span>
+          <label><input type="checkbox" checked={s.followAction ?? true} onChange={(e) => app.setSettings({ followAction: e.target.checked })} /> After each action, the matrix switches to the player who is next to act</label>
           <span>Matrix cell number</span>
           <select value={s.cellLabel ?? 'combos'} onChange={(e) => app.setSettings({ cellLabel: e.target.value as 'combos' | 'weight' | 'both' })}>
             <option value="combos">Combos available / total (e.g. 3/4)</option>

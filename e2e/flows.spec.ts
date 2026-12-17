@@ -354,3 +354,31 @@ test('matrix cells show available/total combos live; equity and blockers colour 
   await expect(tools.getByText('Blocked by these cards')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('the matrix tab follows the player to act', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/');
+  await nav(page, 'Dashboard');
+  await page.getByRole('button', { name: /New hand/ }).first().click();
+  await page.locator('.modal').getByRole('button', { name: /^Create/ }).click();
+  const mtab = page.locator('.ws-mobile-tabs').getByRole('button', { name: /^Matrix/ });
+  const btab = page.locator('.ws-mobile-tabs').getByRole('button', { name: /^Board/ });
+  const mobile = await mtab.isVisible();
+  const mp = page.locator('[data-mpanel~="matrix"]').first();
+  const board = page.locator('[data-mpanel~="board"]').first();
+  const active = async () => { if (mobile) await mtab.click(); const t = (await mp.locator('.tabs button.active').first().innerText()).replace('▶', '').trim(); if (mobile) await btab.click(); return t; };
+  expect(await active()).toMatch(/^BTN/); // BTN opens first (blinds aside)
+  await expect(mp.locator('.tabs button.to-act')).toContainText('BTN');
+  await board.getByRole('button', { name: /^3x/ }).click();
+  expect(await active()).toMatch(/^BB/);
+  await board.getByRole('button', { name: /^Call/ }).click();
+  await board.getByRole('button', { name: 'Random flop', exact: true }).click();
+  await board.getByText('BB to act').waitFor();
+  expect(await active()).toMatch(/^BB/);
+  await board.getByRole('button', { name: 'Check', exact: true }).click();
+  expect(await active()).toMatch(/^BTN/);
+  // stepping back in the timeline follows too
+  await page.keyboard.press('ArrowLeft');
+  expect(await active()).toMatch(/^BB/);
+  expect(errors).toEqual([]);
+});
