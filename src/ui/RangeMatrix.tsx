@@ -5,6 +5,7 @@ import { useApp, type ColorMode } from '../store/app';
 import { Modal, PlayingCard } from './common';
 import type { Card } from '../engine/cards';
 import { drillBucket, DRILL_PARENTS, DRILL_LEAVES, DRILL_LEAF_NOTES, CPFS_TIERS, CPFS_TIER_NOTES, THICK_TYPES } from '../engine/drillBuckets';
+import { hlColor } from './drillColors';
 
 export interface MatrixProps {
   weights: Float64Array;
@@ -170,13 +171,13 @@ export function ComboPopup(p: MatrixProps & { cls: number; onNav: (cls: number) 
   const board = p.board ?? [];
   const drill = useMemo(() => (board.length >= 3 ? new Map(ids.map((id) => [id, drillBucket(id, board)])) : null), [cls, board.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
   /** breakdown key: CPFS by tier, Thick value by type, the others by sub-bucket (as in the drill) */
-  const byLeaf = new Map<string, { w: number; parent: number; name: string; note: string; order: number }>();
+  const byLeaf = new Map<string, { w: number; parent: number; name: string; color: string; note: string; order: number }>();
   if (drill) for (const id of ids) {
     const d = drill.get(id);
     if (!d || (mask && !mask[id]) || !(weights[id] > 0)) continue;
     const sub = d.tier ? `${CPFS_TIERS[d.tier.t]} (${CPFS_TIER_NOTES[d.tier.t]})` : d.thick !== undefined ? THICK_TYPES[d.thick] : DRILL_LEAVES[d.leaf];
     const key = `${d.parent}:${sub}`;
-    const cur = byLeaf.get(key) ?? { w: 0, parent: d.parent, name: sub, note: DRILL_LEAF_NOTES[d.leaf], order: d.leaf * 10 + (d.tier?.t ?? d.thick ?? 0) };
+    const cur = byLeaf.get(key) ?? { w: 0, parent: d.parent, name: sub, color: hlColor(d.tier ? `t:${d.tier.t}` : d.thick !== undefined ? `k:${d.thick}` : `l:${d.leaf}`), note: DRILL_LEAF_NOTES[d.leaf], order: d.leaf * 10 + (d.tier?.t ?? d.thick ?? 0) };
     cur.w += weights[id];
     byLeaf.set(key, cur);
   }
@@ -215,7 +216,7 @@ export function ComboPopup(p: MatrixProps & { cls: number; onNav: (cls: number) 
         {drill && byLeaf.size > 0 && (
           <div className="col" style={{ gap: 2 }}>
             <span className="small"><b>Flop Drill sub-buckets</b> <span className="muted">(weighted combos in this cell)</span></span>
-            <div className="legend">{[...byLeaf.entries()].sort((a, b) => a[1].order - b[1].order).map(([k, v]) => <span key={k} title={v.note}><i className={`bg-${PARENT_BG[v.parent]}`} />{DRILL_PARENTS[v.parent]} · {v.name} <b>{v.w.toFixed(2)}</b></span>)}</div>
+            <div className="legend">{[...byLeaf.entries()].sort((a, b) => a[1].order - b[1].order).map(([k, v]) => <span key={k} title={v.note}><i style={{ background: v.color }} />{DRILL_PARENTS[v.parent]} · {v.name} <b>{v.w.toFixed(2)}</b></span>)}</div>
           </div>
         )}
         <div className="combo-grid">
@@ -243,7 +244,8 @@ export function ComboPopup(p: MatrixProps & { cls: number; onNav: (cls: number) 
                       return (
                         <span className="drill-sub" title={`${d.rule}. ${DRILL_LEAF_NOTES[d.leaf]}${d.tier ? ` ${CPFS_TIERS[d.tier.t]}: beaten by ${d.tier.better} of ${d.tier.pool} possible hands (${(100 * d.tier.better / (d.tier.pool || 1)).toFixed(1)}%; ${CPFS_TIER_NOTES[d.tier.t]}).` : ''}`}>
                           <span className={`bk bg-${PARENT_BG[d.parent]}`}>{DRILL_PARENTS[d.parent]}{extra}</span>
-                          {d.leaf > 1 && <span className="small">{DRILL_LEAVES[d.leaf]}</span>}
+                          {extra && <span className="small"><i className="sw" style={{ background: hlColor(d.tier ? `t:${d.tier.t}` : `k:${d.thick}`) }} />{extra.slice(3)}</span>}
+                          {d.leaf > 1 && <span className="small"><i className="sw" style={{ background: hlColor(`l:${d.leaf}`) }} />{DRILL_LEAVES[d.leaf]}</span>}
                         </span>
                       );
                     })()}

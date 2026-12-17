@@ -2,14 +2,31 @@
   --bg: #0b0f14; --bg2: #111720; --panel: #141b25; --panel2: #1a2330; --border: #263142; --text: #d9e1ec; --muted: #8494a7;
   --accent: #3fb6a8; --accent2: #f0b429; --danger: #ef5b5b; --ok: #3ecf8e; --warn: #f5a524;
   --cell: #1b2431; --cell-imp: #0f141b; --fill: #3fb6a8; --sel: #f0b429;
-  --b-cpfs: #d6409f; --b-thick: #30a46c; --b-thin: #9bd17f; --b-sdv: #f5a524; --b-draw: #3e8ed0; --b-air: #5b6575;
   --suit-s: #e8edf3; --suit-h: #ff5c5c; --suit-d: #4da3ff; --suit-c: #3ecf8e; --card-bg: #222c3a;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --radius: 6px;
 }
 :root.light {
   --bg: #f3f5f8; --bg2: #e9edf2; --panel: #ffffff; --panel2: #f4f6f9; --border: #d4dbe4; --text: #1a2230; --muted: #5d6b7c;
-  --cell: #e6ebf1; --cell-imp: #c9d0d9; --card-bg: #ffffff; --suit-s: #1a2230; --b-air: #9aa4b2;
+  --cell: #e6ebf1; --cell-imp: #c9d0d9; --card-bg: #ffffff; --suit-s: #1a2230;
+}
+/* Bucket palette: 6 parents + every drill sub-bucket, each its own colour. Chosen in OKLCH so that any two of them
+   (and the cell background) stay clearly apart: min OKLab distance 0.087 (dark) / 0.088 (light). */
+:root {
+  --b-cpfs: #ed58a9; --b-thick: #46b250; --b-thin: #0dadb4; --b-sdv: #db7e02; --b-draw: #6c91fe; --b-air: #7e848a;
+  --h-t0: #c1133a; --h-t1: #9b31ab; --h-t2: #ef9bfc; --h-k0: #3a7b01; --h-k1: #798c2f; --h-k2: #a8c603;
+  --h-k3: #0aebb4; --h-k4: #b5e38f; --h-k5: #d4f73e; --h-l2: #018375; --h-l3: #10c9ad; --h-l4: #34d3ff;
+  --h-l5: #74fefc; --h-l6: #976604; --h-l7: #da4c00; --h-l8: #fe9773; --h-l9: #ffba4c; --h-l10: #ffe1a6;
+  --h-l11: #0260d9; --h-l12: #7e5ae4; --h-l13: #a7affe; --h-l14: #565b62; --h-l15: #a6abb2; --h-l16: #ccd1d9;
+  --h-l17: #f0f6fd; --h-l0: #ed58a9; --h-l1: #46b250;
+}
+:root.light {
+  --b-cpfs: #ca358b; --b-thick: #1d9330; --b-thin: #048b91; --b-sdv: #b06505; --b-draw: #4d6fe3; --b-air: #494d54;
+  --h-t0: #940228; --h-t1: #fe6673; --h-t2: #f87eef; --h-k0: #014932; --h-k1: #195e00; --h-k2: #607108;
+  --h-k3: #97ab50; --h-k4: #14c050; --h-k5: #8bd737; --h-l2: #066f5f; --h-l3: #04ada6; --h-l4: #0ed0b4;
+  --h-l5: #25d1ff; --h-l6: #4f3900; --h-l7: #7d4802; --h-l8: #b13c01; --h-l9: #e67106; --h-l10: #fe980b;
+  --h-l11: #46039a; --h-l12: #0255a6; --h-l13: #25a9fb; --h-l14: #23272c; --h-l15: #70757c; --h-l16: #969ca3;
+  --h-l17: #bcc1c9; --h-l0: #ca358b; --h-l1: #1d9330;
 }
 :root.cb {
   --b-cpfs: #cc79a7; --b-thick: #009e73; --b-thin: #56b4e9; --b-sdv: #e69f00; --b-draw: #0072b2; --b-air: #8a8a8a;
@@ -213,3 +230,9 @@ tr.tot td { font-weight: 700; border-top: 2px solid var(--border); }
 @media (width <= 860px) { .cell .cnt { font-size: .72em; right: 1px; } .cell .cnt.left { display: none; } }
 @media (width <= 860px) { .cell .w.eqv { display: block; font-size: .72em; right: 1px; } }
 .tabs button .act-dot { color: var(--sel); font-size: .8em; }
+
+.drill-sub .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+/* highlighted / filtered cells: a small backing behind the text so it stays readable on any bucket colour */
+.cell.matched .lbl, .cell.matched .cnt, .cell.matched .w { background: color-mix(in srgb, var(--cell) 80%, transparent); border-radius: 3px; padding: 0 2px; line-height: 1.15; }
+.cell.matched .lbl { top: 1px; left: 1px; }
+.cell.matched .cnt, .cell.matched .w { bottom: 1px; right: 1px; }
