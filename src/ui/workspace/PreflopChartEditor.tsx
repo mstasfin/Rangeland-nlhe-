@@ -2,13 +2,15 @@ import { useMemo, useRef, useState } from 'react';
 import { useApp } from '../../store/app';
 import { useWS } from './context';
 import { Modal, Tip } from '../common';
-import { CLASS_COMBOS, CLASS_NAMES, COMBO_HI, COMBO_LO, NUM_COMBOS, classKind, comboToPretty } from '../../engine/combos';
+import { CLASS_COMBOS, CLASS_NAMES, COMBO_CLASS, COMBO_HI, COMBO_LO, NUM_COMBOS, classKind, comboToPretty } from '../../engine/combos';
+import { uiAlert, uiConfirm, uiPrompt } from '../dialogs';
+import { preflopAdvice } from '../../engine/preflopAdvice';
 import { suitOf, SUIT_SYMBOLS } from '../../engine/cards';
 import { POSITIONS } from '../../engine/game';
 import { rangeToNotation, tryParseRange } from '../../engine/parser';
 import {
   ChartAction, ChartNode, PreflopChart, NODE_LABEL, nodeActions, nodesFor, vsOptions, actionArray, toSparse,
-  HAND_GROUPS, GROUP_OF_CLASS, GROUP_COMBOS,
+  HAND_GROUPS, GROUP_OF_CLASS, GROUP_COMBOS, QUICK_GROUPS,
 } from '../../engine/preflopCharts';
 import { uid } from '../../engine/factory';
 
@@ -46,6 +48,16 @@ export function PreflopChartEditor({ onClose, initial }: { onClose: () => void; 
   const [suits, setSuits] = useState<boolean[]>([true, true, true, true]);
   const [focus, setFocus] = useState<number | null>(initial?.cls ?? null);
   const [text, setText] = useState('');
+  const [qMode, setQMode] = useState<'add' | 'remove' | 'keep'>('add');
+  // the seat's starting range: only these hands can be charted, and they keep their exact starting weights
+  const startNote = s.startingRanges[pos] ?? null;
+  const start = useMemo(() => {
+    if (startNote) { const r = tryParseRange(startNote); if (r.ok) return r.weights; }
+    return new Float64Array(NUM_COMBOS).fill(1);
+  }, [startNote]);
+  const startStats = useMemo(() => { let w = 0, r = 0; for (const x of start) if (x > 0) { w += x; r++; } return { w, r }; }, [start]);
+  const inStart = (id: number) => start[id] > 0;
+  const notIn = (what: string) => void uiAlert(`${what} is not in ${pos}'s starting range, so it can't be marked in ${pos}'s charts. To use it, first add it to the starting range (Edit ${pos} range → Set as starting range).`, 'Not in the starting range');
   const charts = s.preflopCharts ?? [];
   const chart = charts.find((c) => c.position === pos && c.node === node && c.vs === vs) ?? null;
   const saved: Arrs = useMemo(() => Object.fromEntries(live.map((a) => [a, actionArray(chart, a)])), [chart, live.join()]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -78,10 +90,11 @@ export function PreflopChartEditor({ onClose, initial }: { onClose: () => void; 
   const copy = (a: Arrs): Arrs => Object.fromEntries(live.map((k) => [k, new Float64Array(a[k]!)]));
   const idsOf = (cls: number) => CLASS_COMBOS[cls].filter(suitOk);
   const isSet = (a: Arrs, ids: number[], b: Brush, f: number) => ids.length > 0 && ids.every((id) => (b === 'fold' ? live.every((k) => a[k]![id] < 1e-9) : Math.abs(a[b]![id] - f) < 1e-9));
-  const paint = (cls: number, start: boolean) => {
-    const ids = idsOf(cls);
-    if (!ids.length) return;
-    if (start) stroke.current = { erase: brush !== 'fold' && isSet(arrs, ids, brush, freq), arrs: copy(arrs) };
+  const paint = (cls: number, first: boolean) => {
+    const all = idsOf(cls);
+    const ids = all.filter(inStart);
+    if (!ids.length) { if (first && all.length) notIn(CLASS_NAMES[cls]); return; }
+    if (first) stroke.current = { erase: brush !== 'fold' && isSet(arrs, ids, brush, freq), arrs: copy(arrs) };
     const st = stroke.current;
     if (!st) return;
     apply(st.arrs, ids, st.erase ? brush : brush, st.erase ? 0 : freq);
@@ -89,6 +102,7 @@ export function PreflopChartEditor({ onClose, initial }: { onClose: () => void; 
   };
   const endStroke = () => { if (stroke.current) { save(stroke.current.arrs); stroke.current = null; setDraft(null); } };
   const clickCombo = (id: number) => {
+    if (!inStart(id)) { notIn(comboToPretty(id)); return; }
     const a = copy(arrs);
     apply(a, [id], brush, brush !== 'fold' && Math.abs(a[brush]![id] - freq) < 1e-9 ? 0 : freq);
     save(a);
@@ -97,8 +111,33 @@ export function PreflopChartEditor({ onClose, initial }: { onClose: () => void; 
     const r = tryParseRange(text);
     if (!r.ok) return;
     const a = copy(arrs);
-    for (let i = 0; i < NUM_COMBOS; i++) if (r.weights[i] > 0 && suitOk(i)) apply(a, [i], brush, freq * r.weights[i]);
+    let skipped = 0;
+    for (let i = 0; i < NUM_COMBOS; i++) if (r.weights[i] > 0 && suitOk(i)) { if (!inStart(i)) { skipped++; continue; } apply(a, [i], brush, freq * r.weights[i]); }
     save(a);
+    if (skipped) app.notify(`${skipped} combo(s) skipped: not in ${pos}'s starting range`);
+  };
+  /** quick select: add / remove / keep only a group of hands for the selected action */
+  const quick = (test: (id: number) => boolean, mode: 'add' | 'remove' | 'keep') => {
+    const a = copy(arrs);
+    let skipped = 0;
+    for (let id = 0; id < NUM_COMBOS; id++) {
+      if (!suitOk(id)) continue;
+      const hit = test(id);
+      if (mode === 'add' && hit) { if (!inStart(id)) { skipped++; continue; } apply(a, [id], brush, freq); }
+      else if (brush !== 'fold' && ((mode === 'remove' && hit) || (mode === 'keep' && !hit))) a[brush]![id] = 0;
+    }
+    save(a);
+    if (skipped) app.notify(`${skipped} combo(s) skipped: not in ${pos}'s starting range`);
+  };
+  const customs = app.settings.quickSelects ?? [];
+  const addCustom = async () => {
+    const notation = await uiPrompt('Hands for the new quick-select button (range notation, e.g. "TT+,AQs+,KQs" or "AhKh,AsKs"):', text || '', 'New quick select');
+    if (!notation) return;
+    const r = tryParseRange(notation);
+    if (!r.ok) { await uiAlert(r.error, 'Invalid hands'); return; }
+    const nm = await uiPrompt('Name for the button:', notation.length > 18 ? 'My hands' : notation, 'New quick select');
+    if (!nm) return;
+    app.setSettings({ quickSelects: [...customs.filter((c) => c.name !== nm), { name: nm, notation }] });
   };
   const clearAction = () => { const a = copy(arrs); if (brush === 'fold') { for (const k of live) a[k]!.fill(0); } else a[brush]!.fill(0); save(a); };
 
@@ -109,21 +148,47 @@ export function PreflopChartEditor({ onClose, initial }: { onClose: () => void; 
     for (let cls = 0; cls < 169; cls++) {
       const g = GROUP_OF_CLASS[cls];
       for (const id of CLASS_COMBOS[cls]) {
+        const w0 = start[id];
+        if (!(w0 > 0)) continue;
         let used = 0;
-        for (const k of live) { const f = arrs[k]![id]; used += f; rows[g].by[k] = (rows[g].by[k] ?? 0) + f; tot[k] = (tot[k] ?? 0) + f; }
-        const rest = Math.max(0, 1 - used);
+        rows[g].by.start = (rows[g].by.start ?? 0) + w0; tot.start = (tot.start ?? 0) + w0;
+        for (const k of live) { const f = arrs[k]![id]; used += f; rows[g].by[k] = (rows[g].by[k] ?? 0) + f * w0; tot[k] = (tot[k] ?? 0) + f * w0; }
+        const rest = Math.max(0, 1 - used) * w0;
         rows[g].by.fold = (rows[g].by.fold ?? 0) + rest; tot.fold = (tot.fold ?? 0) + rest;
       }
     }
     return { rows, tot };
-  }, [arrs, live.join()]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [arrs, start, live.join()]); // eslint-disable-line react-hooks/exhaustive-deps
   const restLabel = hasFold ? 'Fold' : 'Not marked';
   const cols: { k: string; label: string; color: string }[] = [...live.map((k) => ({ k, label: acts.find((a) => a.action === k)!.label, color: ACTION_COLOR[k] })), { k: 'fold', label: restLabel, color: ACTION_COLOR.fold }];
 
+  /** bars = action frequency × starting weight, averaged over the class's combos (the exact share of the class) */
   const cellBars = (cls: number) => {
     const ids = CLASS_COMBOS[cls];
-    const parts = live.map((k) => ({ k, v: ids.reduce((t, id) => t + arrs[k]![id], 0) / ids.length }));
+    const parts = live.map((k) => ({ k, v: ids.reduce((t, id) => t + arrs[k]![id] * start[id], 0) / ids.length }));
     return parts.filter((p) => p.v > 1e-9);
+  };
+  const startOf = (cls: number) => CLASS_COMBOS[cls].reduce((t, id) => t + start[id], 0) / CLASS_COMBOS[cls].length;
+  const pct = (v: number) => `${Math.round(v * 100)}%`;
+
+  // recommendation box
+  const vsSeat = vs !== 'any' ? s.seats.find((x) => x.position === vs) : undefined;
+  const opp = vsSeat ? app.profiles.find((p) => p.id === vsSeat.profileId) ?? null : null;
+  const mySeat = s.seats.find((x) => x.position === pos);
+  const effBB = mySeat ? Math.min(mySeat.stack, vsSeat?.stack ?? mySeat.stack) / s.config.bigBlind : 100;
+  const advice = useMemo(() => preflopAdvice({ node, position: pos, positions, tableSize: s.config.tableSize, vs, start, opp, effBB }),
+    [node, pos, vs, start, opp, effBB, s.config.tableSize]); // eslint-disable-line react-hooks/exhaustive-deps
+  const picture = useMemo(() => nodes.map((n) => {
+    const v = vsOptions(n, pos, positions).includes(vs) ? vs : 'any';
+    const vSeat = v !== 'any' ? s.seats.find((x) => x.position === v) : undefined;
+    const o = vSeat ? app.profiles.find((p) => p.id === vSeat.profileId) ?? null : null;
+    return { n, v, adv: preflopAdvice({ node: n, position: pos, positions, tableSize: s.config.tableSize, vs: v, start, opp: o, effBB }) };
+  }), [nodes.join(), pos, vs, start, effBB, s.config.tableSize, app.profiles]); // eslint-disable-line react-hooks/exhaustive-deps
+  const useAdvice = async () => {
+    if (live.some((k) => arrs[k]!.some((x) => x > 0)) && !(await uiConfirm(`Replace the current ${pos} chart (${NODE_LABEL[node]}, vs ${vs}) with the suggested one? You can undo this.`, { title: 'Use suggestion', ok: 'Replace' }))) return;
+    const a = copy(arrs);
+    for (const k of live) a[k] = new Float64Array(advice.suggestion[k] ?? new Float64Array(NUM_COMBOS));
+    save(a);
   };
   const overview = positions.map((p) => ({ p, nodes: nodesFor(p, positions) }));
   const chartCount = (p: string, n: ChartNode) => charts.filter((c) => c.position === p && c.node === n).length;
@@ -137,6 +202,11 @@ export function PreflopChartEditor({ onClose, initial }: { onClose: () => void; 
           <label>vs <select aria-label="Chart opener" value={vs} onChange={(e) => setVs(e.target.value)} title="The raiser this chart is for. 'any' is used when there is no chart for the actual raiser.">{vsList.map((v) => <option key={v} value={v}>{v === 'any' ? 'any raiser' : v}</option>)}</select></label>
           <label className="small"><input type="checkbox" checked={s.useCharts !== false} onChange={(e) => app.updateSession((x) => { x.useCharts = e.target.checked; return x; })} /> Use my charts in this hand</label>
           <Tip text="When the hand is replayed, a preflop action by this seat in this situation multiplies its range by the chart's frequency for that action (in place of the profile model). A chart for the actual raiser wins over the 'any raiser' chart. An action override typed in the Action model tab still wins over both." />
+        </div>
+        <div className="pfc-start" data-testid="chart-start">
+          <b>{pos}'s starting range:</b> <span className="mono">{pct(startStats.w / NUM_COMBOS)}</span> of hands · <span className="mono">{startStats.r}</span> combos{Math.abs(startStats.w - startStats.r) > 1e-6 && <> (<span className="mono">{startStats.w.toFixed(1)}</span> after partial weights)</>}
+          {startNote ? <> · <span className="mono pfc-start-note" title={startNote}>{startNote}</span></> : <span className="muted"> · no starting range set, so every hand is allowed</span>}
+          <span className="muted"> · hatched cells are outside it and can't be marked; bars show action × starting weight.</span>
         </div>
         <div className="row pfc-actions">
           <span className="small muted">Actions here:</span>
@@ -155,9 +225,10 @@ export function PreflopChartEditor({ onClose, initial }: { onClose: () => void; 
           <div className="col">
             <div className="matrix pfc-grid" aria-label="Preflop chart matrix">
               {CLASS_NAMES.map((name, cls) => (
-                <div key={cls} data-cls={cls} className={`cell ${classKind(cls) === 'pair' ? 'pair' : ''} ${focus === cls ? 'sel' : ''}`} title={`${name}: ${cellBars(cls).map((p) => `${acts.find((a) => a.action === p.k)?.label} ${Math.round(p.v * 100)}%`).join(', ') || restLabel}`}
+                <div key={cls} data-cls={cls} className={`cell ${classKind(cls) === 'pair' ? 'pair' : ''} ${focus === cls ? 'sel' : ''} ${startOf(cls) > 0 ? '' : 'out'}`} title={`${name} (start ${pct(startOf(cls))}): ${cellBars(cls).map((p) => `${acts.find((a) => a.action === p.k)?.label} ${Math.round(p.v * 100)}%`).join(', ') || restLabel}`}
                   onPointerDown={(e) => { (e.target as HTMLElement).releasePointerCapture?.(e.pointerId); setFocus(cls); paint(cls, true); }}
                   onPointerEnter={(e) => { if (e.buttons & 1 && stroke.current) paint(cls, false); }}>
+                  {startOf(cls) > 0 && startOf(cls) < 1 && <div className="pfc-startw" style={{ height: `${startOf(cls) * 100}%` }} />}
                   <div className="pfc-bars">{cellBars(cls).map((p) => <i key={p.k} style={{ width: `${p.v * 100}%`, background: ACTION_COLOR[p.k] }} />)}</div>
                   <span className="lbl">{name}</span>
                 </div>
@@ -171,8 +242,8 @@ export function PreflopChartEditor({ onClose, initial }: { onClose: () => void; 
                   {CLASS_COMBOS[focus].map((id) => {
                     const parts = live.map((k) => ({ k, v: arrs[k]![id] })).filter((p) => p.v > 1e-9);
                     return (
-                      <button key={id} className="small pfc-combo" onClick={() => clickCombo(id)} title={parts.map((p) => `${acts.find((a) => a.action === p.k)?.label} ${Math.round(p.v * 100)}%`).join(', ') || restLabel}>
-                        <span className="mono">{comboToPretty(id)}</span>
+                      <button key={id} className={`small pfc-combo ${inStart(id) ? '' : 'out'}`} onClick={() => clickCombo(id)} title={`start weight ${pct(start[id])}` + (inStart(id) ? '' : ' (not in the starting range)') + ' — ' + parts.map((p) => `${acts.find((a) => a.action === p.k)?.label} ${Math.round(p.v * 100)}%`).join(', ') || restLabel}>
+                        <span className="mono">{comboToPretty(id)}</span> <span className="muted pfc-w">{pct(start[id])}</span>
                         <span className="pfc-mini">{parts.map((p) => <i key={p.k} style={{ width: `${p.v * 100}%`, background: ACTION_COLOR[p.k] }} />)}</span>
                       </button>
                     );
@@ -180,6 +251,31 @@ export function PreflopChartEditor({ onClose, initial }: { onClose: () => void; 
                 </div>
               </div>
             )}
+            <div className="pfc-quick" data-testid="quick-select">
+              <div className="row">
+                <b className="small">Quick select</b>
+                <span className="small muted">for <b>{acts.find((a) => a.action === brush)?.label}</b>{qMode === 'add' ? ` at ${pct(freq)}` : ''}:</span>
+                {(['add', 'remove', 'keep'] as const).map((m) => (
+                  <button key={m} className={`small ${qMode === m ? 'primary' : ''}`} aria-pressed={qMode === m} disabled={m !== 'add' && brush === 'fold'} onClick={() => setQMode(m)}>{m === 'add' ? 'Add' : m === 'remove' ? 'Remove' : 'Keep only'}</button>
+                ))}
+              </div>
+              <div className="row">
+                {QUICK_GROUPS.map((g) => (
+                  <button key={g.name} className="small chip" onClick={() => quick((id) => g.test(COMBO_CLASS[id]), brush === 'fold' ? 'add' : qMode)}>{g.name}</button>
+                ))}
+                {customs.map((c) => {
+                  const r = tryParseRange(c.notation);
+                  return (
+                    <span key={c.name} className="chip custom">
+                      <button className="small" title={c.notation} disabled={!r.ok} onClick={() => r.ok && quick((id) => r.weights[id] > 0, brush === 'fold' ? 'add' : qMode)}>{c.name}</button>
+                      <button className="small x" aria-label={`Delete quick select ${c.name}`} onClick={() => app.setSettings({ quickSelects: customs.filter((x) => x.name !== c.name) })}>×</button>
+                    </span>
+                  );
+                })}
+                <button className="small" onClick={addCustom}>+ Custom…</button>
+              </div>
+              <div className="small muted">Add marks the group's hands (only those in {pos}'s starting range, ticked suits only). Remove unmarks them for this action; Keep only unmarks everything else.</div>
+            </div>
             <div className="row">
               <input aria-label="Chart notation" placeholder="e.g. 99+,AQs+,A5s,AKo" value={text} onChange={(e) => setText(e.target.value)} style={{ flex: 1, minWidth: 160 }} />
               <button className="small" disabled={!text.trim() || !tryParseRange(text).ok} onClick={setFromText}>Mark as {acts.find((a) => a.action === brush)?.label}</button>
@@ -192,13 +288,14 @@ export function PreflopChartEditor({ onClose, initial }: { onClose: () => void; 
           </div>
           <div className="col pfc-side">
             <table className="t small pfc-table">
-              <thead><tr><th>Hand class</th>{cols.map((c) => <th key={c.k} style={{ textAlign: 'right' }}><i className="sw" style={{ background: c.color }} />{c.label}</th>)}</tr></thead>
+              <thead><tr><th>Hand class</th><th style={{ textAlign: 'right' }} title="Combos in the starting range (weighted)">Start</th>{cols.map((c) => <th key={c.k} style={{ textAlign: 'right' }}><i className="sw" style={{ background: c.color }} />{c.label}</th>)}</tr></thead>
               <tbody>
                 {HAND_GROUPS.map((g, i) => (
-                  <tr key={g}><td>{g} <span className="muted">({GROUP_COMBOS[i]})</span></td>{cols.map((c) => <td key={c.k} className="mono" style={{ textAlign: 'right' }}>{(table.rows[i].by[c.k] ?? 0).toFixed(1)}</td>)}</tr>
+                  <tr key={g}><td>{g} <span className="muted">({GROUP_COMBOS[i]})</span></td><td className="mono" style={{ textAlign: 'right' }}>{(table.rows[i].by.start ?? 0).toFixed(1)}</td>{cols.map((c) => <td key={c.k} className="mono" style={{ textAlign: 'right' }}>{(table.rows[i].by[c.k] ?? 0).toFixed(1)}</td>)}</tr>
                 ))}
-                <tr className="tot"><td>Total combos</td>{cols.map((c) => <td key={c.k} className="mono" style={{ textAlign: 'right' }}>{(table.tot[c.k] ?? 0).toFixed(1)}</td>)}</tr>
-                <tr className="tot"><td>% of all hands</td>{cols.map((c) => <td key={c.k} className="mono" style={{ textAlign: 'right' }}>{(((table.tot[c.k] ?? 0) / NUM_COMBOS) * 100).toFixed(1)}%</td>)}</tr>
+                <tr className="tot"><td>Total combos</td><td className="mono" style={{ textAlign: 'right' }}>{(table.tot.start ?? 0).toFixed(1)}</td>{cols.map((c) => <td key={c.k} className="mono" style={{ textAlign: 'right' }}>{(table.tot[c.k] ?? 0).toFixed(1)}</td>)}</tr>
+                <tr className="tot"><td>% of starting range</td><td className="mono" style={{ textAlign: 'right' }}>100%</td>{cols.map((c) => <td key={c.k} className="mono" style={{ textAlign: 'right' }}>{(((table.tot[c.k] ?? 0) / Math.max(1e-9, table.tot.start ?? 0)) * 100).toFixed(1)}%</td>)}</tr>
+                <tr className="tot"><td>% of all hands</td><td className="mono" style={{ textAlign: 'right' }}>{(((table.tot.start ?? 0) / NUM_COMBOS) * 100).toFixed(1)}%</td>{cols.map((c) => <td key={c.k} className="mono" style={{ textAlign: 'right' }}>{(((table.tot[c.k] ?? 0) / NUM_COMBOS) * 100).toFixed(1)}%</td>)}</tr>
               </tbody>
             </table>
             <div className="small">
@@ -222,6 +319,38 @@ export function PreflopChartEditor({ onClose, initial }: { onClose: () => void; 
               <div className="small muted">✓ n = charts saved for that seat and situation (one per raiser). Click a cell to edit it. Hover for the actions.</div>
             </details>
           </div>
+        </div>
+        <div className="pfc-advice" data-testid="chart-advice">
+          <div className="row">
+            <b>Recommendation — {advice.title}</b>
+            <button className="small primary" onClick={useAdvice}>Use as this chart</button>
+          </div>
+          <table className="t small">
+            <thead><tr><th>Action</th><th>Role</th><th style={{ textAlign: 'right' }}>Combos</th><th>Hands (from {pos}'s starting range)</th></tr></thead>
+            <tbody>
+              {advice.lines.map((l, i) => (
+                <tr key={i}><td><i className="sw" style={{ background: ACTION_COLOR[l.action] }} />{l.label}</td><td>{l.role}</td><td className="mono" style={{ textAlign: 'right' }}>{l.combos.toFixed(1)}</td><td className="mono pfc-adv-hands">{l.notation || '—'}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <ul className="small">{advice.comments.map((c, i) => <li key={i}>{c}</li>)}</ul>
+          <details data-testid="chart-picture">
+            <summary className="small"><b>Whole picture for {pos}</b> — the suggested plan in every situation, from the same starting range</summary>
+            <table className="t small pfc-picture">
+              <thead><tr><th>Situation</th><th>Suggested actions (hands)</th><th>Your chart</th></tr></thead>
+              <tbody>
+                {picture.map(({ n, v, adv: a }) => (
+                  <tr key={n} className={n === node ? 'cur' : ''}>
+                    <td><button className="small link" onClick={() => setNode(n)}>{NODE_LABEL[n]}</button>{v !== 'any' && <span className="muted"> vs {v}</span>}</td>
+                    <td>{a.lines.filter((l) => l.action !== 'fold').map((l, i) => (
+                      <div key={i}><i className="sw" style={{ background: ACTION_COLOR[l.action] }} /><b>{l.role}</b> <span className="muted">({l.combos.toFixed(0)})</span>: <span className="mono">{l.notation}</span></div>
+                    ))}{!a.lines.some((l) => l.action !== 'fold') && <span className="muted">fold everything</span>}</td>
+                    <td>{chartCount(pos, n) ? <b>✓ {chartCount(pos, n)}</b> : <span className="muted">—</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </details>
         </div>
       </div>
     </Modal>

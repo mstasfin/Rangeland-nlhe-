@@ -35,6 +35,8 @@ export interface Settings {
   cellLabel: 'combos' | 'weight' | 'both';
   /** the matrix switches to the player who is next to act after every action */
   followAction: boolean;
+  /** the user's own quick-select groups in the preflop chart editor */
+  quickSelects?: { name: string; notation: string }[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {

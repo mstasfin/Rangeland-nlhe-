@@ -134,3 +134,26 @@ export function handGroup(cls: number): number {
 }
 export const GROUP_OF_CLASS: number[] = CLASS_NAMES.map((_, c) => handGroup(c));
 export const GROUP_COMBOS: number[] = HAND_GROUPS.map((_, g) => GROUP_OF_CLASS.reduce((t, x, c) => t + (x === g ? CLASS_COMBOS[c].length : 0), 0));
+
+// ---- quick-select hand groups -----------------------------------------------
+export const QUICK_GROUPS: { name: string; test: (cls: number) => boolean }[] = (() => {
+  const K = (c: number) => classKind(c), R = (c: number) => classRanks(c);
+  const gap = (c: number) => R(c)[0] - R(c)[1] - 1;
+  return [
+    { name: 'Pocket pairs', test: (c) => K(c) === 'pair' },
+    { name: 'Big pairs JJ+', test: (c) => K(c) === 'pair' && R(c)[0] >= 9 },
+    { name: 'Mid pairs 77–TT', test: (c) => K(c) === 'pair' && R(c)[0] >= 5 && R(c)[0] <= 8 },
+    { name: 'Small pairs 22–66', test: (c) => K(c) === 'pair' && R(c)[0] <= 4 },
+    { name: 'Broadways', test: (c) => K(c) !== 'pair' && R(c)[1] >= 8 },
+    { name: 'Suited broadways', test: (c) => K(c) === 'suited' && R(c)[1] >= 8 },
+    { name: 'Suited', test: (c) => K(c) === 'suited' },
+    { name: 'Offsuit', test: (c) => K(c) === 'offsuit' },
+    { name: 'Suited connectors', test: (c) => K(c) === 'suited' && gap(c) === 0 },
+    { name: 'Connectors', test: (c) => K(c) !== 'pair' && gap(c) === 0 },
+    { name: 'Suited one-gappers', test: (c) => K(c) === 'suited' && gap(c) === 1 },
+    { name: 'Suited aces', test: (c) => K(c) === 'suited' && R(c)[0] === 12 },
+    { name: 'Any ace', test: (c) => R(c)[0] === 12 },
+    { name: 'Any king', test: (c) => R(c)[0] === 11 || (K(c) !== 'pair' && R(c)[1] === 11) },
+    { name: 'Wheel aces A5–A2', test: (c) => K(c) !== 'pair' && R(c)[0] === 12 && R(c)[1] <= 3 },
+  ];
+})();

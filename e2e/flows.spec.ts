@@ -627,3 +627,62 @@ test('preflop charts: mark hands per seat and situation, suit by suit; the hand 
   expect(Number(await mp.locator('.stat b').first().innerText())).toBeGreaterThan(100);
   expect(errors).toEqual([]);
 });
+
+test('preflop charts: starting range shown and enforced, quick select, exact weights, recommendation', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/');
+  await nav(page, 'Dashboard');
+  await page.getByRole('button', { name: /New hand/ }).first().click();
+  await page.locator('.modal').getByRole('button', { name: /^Create/ }).click();
+  const mtab = page.locator('.ws-mobile-tabs').getByRole('button', { name: /^Matrix/ });
+  if (await mtab.isVisible()) await mtab.click();
+  const mp = page.locator('[data-mpanel~="matrix"]').first();
+  await mp.getByRole('button', { name: /^BB/ }).first().click();
+  await mp.getByRole('button', { name: 'Edit BB range' }).click();
+  await mp.getByRole('button', { name: 'Clear', exact: true }).click();
+  await mp.getByLabel('Range notation').fill('QQ+,AKs,JTs,T9s:0.5');
+  await mp.getByRole('button', { name: 'Set as starting range' }).click();
+  await mp.getByRole('button', { name: /Preflop charts/ }).click();
+  const m = page.getByTestId('preflop-charts');
+  await m.getByLabel('Chart seat').selectOption('BB');
+  await m.getByLabel('Chart situation').selectOption('vsOpen');
+  // the starting range is shown, with its exact weighted combo count
+  await expect(m.getByTestId('chart-start')).toContainText('30 combos (28.0 after partial weights)');
+  await expect(m.getByTestId('chart-start')).toContainText('QQ+');
+  await expect(m.locator('.pfc-grid .cell.out')).toHaveCount(169 - 6);
+  await m.getByRole('button', { name: 'Defend (call)', exact: true }).click();
+  // a hand outside the starting range: pop-up, nothing marked
+  await m.locator('.pfc-grid .cell', { hasText: /^22$/ }).click();
+  const dlg = page.getByRole('dialog', { name: 'Not in the starting range' });
+  await expect(dlg).toContainText("22 is not in BB's starting range");
+  await dlg.getByRole('button', { name: 'OK' }).click();
+  await expect(m.locator('.pfc-table tr.tot').first()).toContainText('0.0');
+  // quick select: suited connectors → only AKs (4), JTs (4) and T9s at its half weight (2)
+  const qs = m.getByTestId('quick-select');
+  await qs.getByRole('button', { name: 'Suited connectors' }).click();
+  const total = m.locator('.pfc-table tr.tot').first();
+  await expect(total).toContainText('28.0');
+  await expect(total).toContainText('28.010.0');
+  await qs.getByRole('button', { name: 'Big pairs JJ+' }).click();
+  await expect(total).toContainText('28.028.0');
+  await qs.getByRole('button', { name: 'Keep only' }).click();
+  await qs.getByRole('button', { name: 'Pocket pairs' }).click();
+  await expect(total).toContainText('28.018.0');
+  await qs.getByRole('button', { name: 'Remove' }).click();
+  await qs.getByRole('button', { name: 'Big pairs JJ+' }).click();
+  await expect(m.locator('.pfc-note').first()).toContainText('—');
+  // recommendation box: lines built from the starting range only; apply it
+  const adv = m.getByTestId('chart-advice');
+  await expect(adv).toContainText('Recommendation');
+  await expect(adv).toContainText('not solver output');
+  // a narrow starting range shrinks the value band; it never pulls JTs into "3-bet for value"
+  await expect(adv.locator('tbody tr').first().locator('.pfc-adv-hands')).toHaveText('QQ+,AKs');
+  for (const t of await adv.locator('tbody').first().locator('.pfc-adv-hands').allInnerTexts()) expect(t).not.toMatch(/\b22\b/);
+  await adv.getByText(/Whole picture for BB/).click();
+  await expect(m.getByTestId('chart-picture').locator('tbody tr')).toHaveCount(5);
+  await expect(m.getByTestId('chart-picture')).toContainText('3-bet');
+  await adv.getByRole('button', { name: 'Use as this chart' }).click();
+  const marked = await m.locator('.pfc-note').allInnerTexts();
+  expect(marked.join(' ')).toMatch(/QQ|KK|AA|AKs/);
+  expect(errors).toEqual([]);
+});

@@ -275,4 +275,25 @@ tr.tot td { font-weight: 700; border-top: 2px solid var(--border); }
 .pfc-note { word-break: break-word; margin: 2px 0; }
 .pfc-overview td, .pfc-overview th { font-size: 12px; padding: 2px 4px; }
 .pfc-overview td.clickable { cursor: pointer; }
+.pfc-start { font-size: 13px; padding: 6px 8px; border: 1px solid var(--border); border-left: 3px solid var(--accent2); border-radius: 6px; background: var(--panel2, transparent); }
+.pfc-start-note { word-break: break-word; }
+.pfc-grid .cell.out { cursor: not-allowed; background: repeating-linear-gradient(135deg, transparent 0 4px, color-mix(in oklab, var(--muted) 22%, transparent) 4px 6px); }
+.pfc-grid .cell.out .lbl { opacity: .45; }
+.pfc-startw { position: absolute; left: 0; right: 0; bottom: 0; background: color-mix(in oklab, var(--accent2) 16%, transparent); pointer-events: none; }
+.pfc-combo.out { opacity: .4; text-decoration: line-through; }
+.pfc-w { font-size: 11px; }
+.pfc-quick { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; }
+.pfc-quick .row { gap: 4px; flex-wrap: wrap; }
+.pfc-quick .chip { border-radius: 999px; }
+.pfc-quick span.chip.custom { display: inline-flex; border: 1px solid var(--accent2); border-radius: 999px; overflow: hidden; }
+.pfc-quick span.chip.custom button { border: 0; border-radius: 0; }
+.pfc-quick span.chip.custom .x { padding: 0 6px; }
+.pfc-advice { border: 1px solid var(--border); border-left: 3px solid var(--pf-raise); border-radius: 6px; padding: 8px 10px; }
+.pfc-advice ul { margin: 6px 0 0; padding-left: 18px; }
+.pfc-advice li { margin: 3px 0; }
+.pfc-picture td { vertical-align: top; }
+.pfc-picture tr.cur td { background: color-mix(in oklab, var(--accent2) 10%, transparent); }
+.pfc-picture .mono { word-break: break-word; }
+.pfc-picture button.link { background: none; border: 0; padding: 0; color: var(--text); text-decoration: underline; cursor: pointer; font-weight: 600; }
+.pfc-adv-hands { word-break: break-word; }
 .pfc-overview .cur { outline: 1px solid var(--accent2); border-radius: 3px; padding: 0 2px; }
