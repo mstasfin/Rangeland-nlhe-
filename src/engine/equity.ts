@@ -422,6 +422,11 @@ export function requiredEquity(potIncludingBet: number, toCall: number): number 
 }
 
 /** Pot odds as ratio "pot : call" (e.g. 3.33 means 3.33 : 1). */
+/** Required equity when the pot pays rake: call ÷ (pot + call − rake). */
+export function requiredEquityRaked(potIncludingBet: number, toCall: number, rake: number): number {
+  if (toCall <= 0) return 0;
+  return Math.min(1, toCall / Math.max(1e-9, potIncludingBet + toCall - rake));
+}
 export function potOddsRatio(potIncludingBet: number, toCall: number): number {
   return toCall > 0 ? potIncludingBet / toCall : Infinity;
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useApp } from '../../store/app';
 import { useWS } from './context';
-import { POSITIONS, TableSize, GameConfig } from '../../engine/game';
+import { POSITIONS, TableSize, GameConfig, rakeImpact } from '../../engine/game';
 import { defaultSeats } from '../../engine/factory';
 import { CardPicker, PlayingCard, Tip } from '../common';
 import { tryParseRange } from '../../engine/parser';
@@ -65,6 +65,12 @@ export function SetupPanel() {
             <span>Verified</span><label><input type="checkbox" checked={cfg.rakeVerified} onChange={(e) => upd((c) => (c.rakeVerified = e.target.checked))} /> I verified the rake/drop at my table</label>
             <span>Currency</span><input value={cfg.currency} onChange={(e) => upd((c) => (c.currency = e.target.value))} style={{ width: 50 }} />
           </div>
+          {(() => { const ri = rakeImpact(cfg); return (
+            <div className="small muted" data-testid="rake-impact">
+              {ri.frac > 0 ? <>{ri.text}. Used for pot odds / required equity, EV, the preflop range model (calls and limps ×{ri.callFactor.toFixed(2)}) and the chart recommendations.</> : 'No rake: pot odds and ranges ignore rake until you enter a Rake % and/or a Drop.'}
+              {cfg.rakeCap && !cfg.rakePercent ? <span className="err"> A rake cap alone does nothing — enter the Rake % too.</span> : null}
+              {' '}Rake = Rake % of the pot up to the cap, plus the drop; assumed only in pots that see a flop.
+            </div>); })()}
           {!cfg.rakeVerified && <div className="notice">Rake/drop unverified. RangeLab never assumes casino rake: enter the structure posted at your table.</div>}
           <h4>Seats</h4>
           <table className="t">

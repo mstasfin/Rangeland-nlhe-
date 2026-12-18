@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useWS } from './context';
 import { nextDecision, autoFolds, HandEvent, activeEvents } from '../../engine/session';
-import { effectiveStack, sidePots, sprAtStreetStart, ActionType, GameState, legalActions, applyAction, dealStreet } from '../../engine/game';
-import { requiredEquity, potOddsRatio } from '../../engine/equity';
+import { effectiveStack, sidePots, sprAtStreetStart, ActionType, GameState, legalActions, applyAction, dealStreet, rakeFor } from '../../engine/game';
+import { requiredEquity, requiredEquityRaked, potOddsRatio } from '../../engine/equity';
 import { classifyBoard, classifyRunoutCard } from '../../engine/board';
 import { evId } from '../../engine/factory';
 import { drawFlop, drawNextCard, randomCards } from '../../engine/flops';
@@ -47,6 +47,7 @@ export function BoardAndActions() {
   const eff = effectiveStack(game, refIdx);
   const spr = sprAtStreetStart(game, refIdx);
   const toCall = legal?.callAmount ?? 0;
+  const rakeIfCalled = toCall > 0 ? rakeFor(session.config, game.pot + toCall) : 0;
   const needStreet = game.roundComplete && !game.handOver;
   const streetName = game.street === 'preflop' ? 'flop' : game.street === 'flop' ? 'turn' : 'river';
   const act = (type: ActionType, amount?: number) => {
@@ -210,8 +211,12 @@ export function BoardAndActions() {
         <Stat label="To call" value={money(toCall, cur)} />
         <Stat label="Eff. stack" value={`${money(eff, cur)}`} tip={`${(eff / bb).toFixed(1)} BB`} />
         <Stat label="SPR (street)" value={Number.isFinite(spr) ? spr.toFixed(2) : '∞'} tip="Effective stack ÷ pot at the start of this street" />
-        {toCall > 0 && <Stat label="Pot odds" value={`${potOddsRatio(game.pot, toCall).toFixed(2)}:1`} />}
-        {toCall > 0 && <Stat label="Req. equity" value={pct(requiredEquity(game.pot, toCall))} tip="call ÷ (pot incl. bets + call), ignoring rake" />}
+        {toCall > 0 && (rakeIfCalled > 0
+          ? <Stat label="Pot odds (after rake)" value={`${potOddsRatio(game.pot - rakeIfCalled, toCall).toFixed(2)}:1`} tip={`(pot − rake) : call. Rake/drop if you call: ${money(rakeIfCalled, cur)}${snap.street === 'preflop' ? ' (assuming the hand sees a flop)' : ''}. Without rake: ${potOddsRatio(game.pot, toCall).toFixed(2)}:1`} />
+          : <Stat label="Pot odds" value={`${potOddsRatio(game.pot, toCall).toFixed(2)}:1`} tip="No rake entered in Setup (Rake % / cap / drop)" />)}
+        {toCall > 0 && (rakeIfCalled > 0
+          ? <Stat label="Req. equity (after rake)" value={pct(requiredEquityRaked(game.pot, toCall, rakeIfCalled))} tip={`call ÷ (pot incl. bets + call − rake ${money(rakeIfCalled, cur)}). Without rake: ${pct(requiredEquity(game.pot, toCall))}. Rake = your Rake % of the pot up to the cap, plus the drop; no flop, no rake.`} />
+          : <Stat label="Req. equity" value={pct(requiredEquity(game.pot, toCall))} tip="call ÷ (pot incl. bets + call). No rake entered in Setup (Rake % / cap / drop)." />)}
       </div>
       <details>
         <summary>Contributions & side pots</summary>

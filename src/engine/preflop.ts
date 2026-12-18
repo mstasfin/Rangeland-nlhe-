@@ -113,7 +113,8 @@ export interface PreflopContext {
   facingSizeBB?: number;
   callers?: number;
   playersBehind?: number;
-  rakePercent?: number | null;
+  /** rake + drop as a fraction of a typical flop pot (see rakeImpact); 0 / undefined = no rake */
+  rakeFrac?: number;
   /** player's current range (for later actions) */
   current: Weights;
   /** opener position (for cold calls / 3-bets) */
@@ -136,7 +137,9 @@ export function preflopActionFactor(ctx: PreflopContext): PreflopModelResult {
   const sizeSens = p.tendencies.sizingSensitivity;
   const sizeFactor = ctx.facingSizeBB ? Math.pow(3 / Math.max(2, ctx.facingSizeBB), sizeSens) : 1;
   const callersFactor = 1 + 0.1 * (ctx.callers ?? 0);
-  const rakeFactor = ctx.rakePercent && ctx.rakePercent >= 10 ? 0.9 : 1;
+  // rake makes passive entries (calls, limps) cost more: calling widths shrink in proportion (1 − 2 × rake share, min 0.55)
+  const rakeFactor = ctx.rakeFrac && ctx.rakeFrac > 0 ? Math.max(0.55, Math.min(1, 1 - 2 * ctx.rakeFrac)) : 1;
+  const rakeNote = (f = rakeFactor) => { if (f < 1) notes.push(`Rake ≈ ${(ctx.rakeFrac! * 100).toFixed(1)}% of a typical flop pot: calling/limping width ×${f.toFixed(2)}.`); };
   const rfiBase = RFI_BASE[ctx.tableSize]?.[ctx.position] ?? 0.2;
   const posScale = rfiBase / 0.2; // positional looseness relative to a ~20% opener
   let factor: Weights;
@@ -161,7 +164,8 @@ export function preflopActionFactor(ctx: PreflopContext): PreflopModelResult {
     case 'overlimp':
     case 'sbComplete': {
       const raiseW = capped(rfiBase * (st('pfr') / REF.pfr));
-      const limpW = capped(st('limp') * posScale * (sc === 'overlimp' ? 1.4 : 1) * (sc === 'sbComplete' ? 2 : 1));
+      const limpW = capped(st('limp') * posScale * (sc === 'overlimp' ? 1.4 : 1) * (sc === 'sbComplete' ? 2 : 1) * rakeFactor);
+      rakeNote();
       factor = band(raiseW, raiseW + limpW);
       width = limpW;
       notes.push(`Limping band: hands ranked just below the raising range (${pct(raiseW)}), width ${pct(limpW)} from limp freq ${pct(st('limp'))}.`);
@@ -211,7 +215,7 @@ export function preflopActionFactor(ctx: PreflopContext): PreflopModelResult {
       if (ctx.facingSizeBB) notes.push(`Facing ${ctx.facingSizeBB.toFixed(1)} BB: sizing factor ${sizeFactor.toFixed(2)} (sensitivity ${pct(sizeSens)}).`);
       if (ctx.callers) notes.push(`${ctx.callers} caller(s) already in: calling band ×${callersFactor.toFixed(2)}.`);
       if (stackAdj !== 'normal') notes.push(`${stackAdj === 'short' ? 'Short' : 'Deep'} effective stack (${ctx.effStackBB.toFixed(0)} BB) adjusts calling width.`);
-      if (rakeFactor < 1) notes.push('High rake (≥10%): calling band ×0.9.');
+      rakeNote();
       break;
     }
     case 'threeBet':
@@ -248,7 +252,8 @@ export function preflopActionFactor(ctx: PreflopContext): PreflopModelResult {
     case 'callVsFiveBet': {
       const contFrac = sc === 'callVsThreeBet' ? 0.3 + 0.4 * p.tendencies.calling : sc === 'callVsFourBet' ? 0.25 + 0.3 * p.tendencies.calling : 0.5 + 0.3 * p.tendencies.stackCommitment;
       const raiseFrac = sc === 'callVsThreeBet' ? 0.08 : sc === 'callVsFourBet' ? 0.1 : 0;
-      factor = band(raiseFrac, raiseFrac + contFrac * sizeFactor, ctx.current);
+      factor = band(raiseFrac, raiseFrac + contFrac * sizeFactor * Math.sqrt(rakeFactor), ctx.current); // bigger pots: the cap bites, so rake matters less
+      rakeNote(Math.sqrt(rakeFactor));
       width = contFrac;
       notes.push(`Continues with ${pct(contFrac * sizeFactor)} of the current range, after removing the top ${pct(raiseFrac)} that re-raises (calling tendency ${pct(p.tendencies.calling)}).`);
       break;

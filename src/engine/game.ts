@@ -407,12 +407,41 @@ export function sidePots(st: GameState): SidePot[] {
   return pots;
 }
 
-/** Rake estimate for a final pot using the user-entered structure (0 if unknown). */
+/** Rake estimate for a final pot using the user-entered structure (0 if unknown):
+ *  percent of the pot up to the cap, plus the fixed drop. No flop, no rake / drop (assumption). */
 export function rakeFor(config: GameConfig, finalPot: number, sawFlop = true): number {
+  if (!sawFlop || finalPot <= 0) return 0;
   let r = 0;
-  if (config.rakePercent !== null && sawFlop) {
+  if (config.rakePercent !== null && config.rakePercent > 0) {
     r = finalPot * (config.rakePercent / 100);
-    if (config.rakeCap !== null) r = Math.min(r, config.rakeCap);
+    if (config.rakeCap !== null && config.rakeCap > 0) r = Math.min(r, config.rakeCap);
   }
-  return r;
+  if (config.drop !== null && config.drop > 0) r += config.drop;
+  return Math.min(r, finalPot);
+}
+
+/** Typical flop pot used to measure how much the rake costs a calling hand (single-raised pot, heads-up-ish). */
+export const RAKE_REF_POT_BB = 15;
+export interface RakeImpact {
+  /** rake + drop taken from a typical RAKE_REF_POT_BB flop pot, as a fraction of that pot */
+  frac: number;
+  /** the same in big blinds */
+  bb: number;
+  /** multiplier for calling / limping widths (1 = no rake) */
+  callFactor: number;
+  /** short human description, '' when there is no rake */
+  text: string;
+}
+/** How hard the entered rake bites: rake on a typical flop pot, and the resulting calling-range multiplier. */
+export function rakeImpact(config: GameConfig): RakeImpact {
+  const bb = config.bigBlind || 1;
+  const pot = RAKE_REF_POT_BB * bb;
+  const r = rakeFor(config, pot);
+  const frac = pot > 0 ? r / pot : 0;
+  const callFactor = Math.max(0.55, Math.min(1, 1 - 2 * frac));
+  const parts: string[] = [];
+  if (config.rakePercent) parts.push(`${config.rakePercent}%${config.rakeCap ? ` up to ${config.rakeCap}` : ''}`);
+  if (config.drop) parts.push(`${config.drop} drop`);
+  const text = r > 0 ? `Rake ${parts.join(' + ')}: about ${(r / bb).toFixed(2)} BB (${(frac * 100).toFixed(1)}%) of a typical ${RAKE_REF_POT_BB} BB flop pot` : '';
+  return { frac, bb: r / bb, callFactor, text };
 }

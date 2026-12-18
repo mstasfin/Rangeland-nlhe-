@@ -8,7 +8,7 @@ import { CLASS_COMBOS, CLASS_NAMES, COMBO_CLASS, COMBO_HI, COMBO_LO, NUM_COMBOS,
 import { uiAlert, uiConfirm, uiPrompt } from '../dialogs';
 import { preflopAdvice } from '../../engine/preflopAdvice';
 import { suitOf, SUIT_SYMBOLS } from '../../engine/cards';
-import { POSITIONS } from '../../engine/game';
+import { POSITIONS, rakeImpact } from '../../engine/game';
 import { rangeToNotation, tryParseRange } from '../../engine/parser';
 import {
   ChartAction, ChartNode, PreflopChart, NODE_LABEL, nodeActions, nodesFor, vsOptions, actionArray, toSparse,
@@ -223,13 +223,14 @@ export function PreflopChartEditor({ onClose, initial }: { onClose: () => void; 
   };
   const mySeat = s.seats.find((x) => x.position === pos);
   const effBB = mySeat ? Math.min(mySeat.stack, vsSeat?.stack ?? mySeat.stack) / s.config.bigBlind : 100;
-  const advice = useMemo(() => preflopAdvice({ node, position: pos, positions, tableSize: s.config.tableSize, vs, start, opp, effBB }),
-    [node, pos, vs, start, opp, effBB, s.config.tableSize]); // eslint-disable-line react-hooks/exhaustive-deps
+  const rake = rakeImpact(s.config);
+  const advice = useMemo(() => preflopAdvice({ node, position: pos, positions, tableSize: s.config.tableSize, vs, start, opp, effBB, rakeFrac: rake.frac, rakeText: rake.text }),
+    [node, pos, vs, start, opp, effBB, s.config.tableSize, rake.frac, rake.text]); // eslint-disable-line react-hooks/exhaustive-deps
   const picture = useMemo(() => nodes.map((n) => {
     const v = vsOptions(n, pos, positions).includes(vs) ? vs : 'any';
-    const inp = { node: n, position: pos, positions, tableSize: s.config.tableSize, vs: v, start, effBB };
+    const inp = { node: n, position: pos, positions, tableSize: s.config.tableSize, vs: v, start, effBB, rakeFrac: rake.frac, rakeText: rake.text };
     return { n, v, adv: preflopAdvice({ ...inp, opp }), avg: preflopAdvice({ ...inp, opp: null }) };
-  }), [nodes.join(), pos, vs, start, effBB, s.config.tableSize, opp]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [nodes.join(), pos, vs, start, effBB, s.config.tableSize, opp, rake.frac]); // eslint-disable-line react-hooks/exhaustive-deps
   const delta = (a: number, b: number | undefined) => {
     const d = Math.round(a - (b ?? 0));
     return d === 0 ? null : <span className={`pfc-delta ${d > 0 ? 'up' : 'down'}`} title="Change against an average (Unknown) opponent">{d > 0 ? `+${d}` : `−${-d}`}</span>;
@@ -396,6 +397,7 @@ export function PreflopChartEditor({ onClose, initial }: { onClose: () => void; 
           <div className="row">
             <b>Recommendation — {advice.title}</b>
             <button className="small primary" onClick={useAdvice}>Use as this chart</button>
+            <span className="small muted" data-testid="advice-rake">{rake.frac > 0 ? `${rake.text} — calls ×${rake.callFactor.toFixed(2)}` : 'No rake entered (Setup: Rake % / cap / drop)'}</span>
           </div>
           <table className="t small">
             <thead><tr><th>Action</th><th>Role</th><th style={{ textAlign: 'right' }}>Combos</th><th>Hands (from {pos}'s starting range)</th></tr></thead>

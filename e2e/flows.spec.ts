@@ -795,3 +795,40 @@ test('opponent profiles: create, save as new, delete; linked to the range quick 
   await expect(qs.getByRole('button', { name: /^Villain A/ })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('rake: pot odds, range model and recommendations follow the rake entered in Setup', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/');
+  await nav(page, 'Dashboard');
+  await page.getByRole('button', { name: /New hand/ }).first().click();
+  await page.locator('.modal').getByRole('button', { name: /^Create/ }).click();
+  const tabs = page.locator('.ws-mobile-tabs');
+  const mobile = await tabs.isVisible();
+  const setup = page.locator('[data-mpanel="setup"]');
+  const board = page.locator('[data-mpanel~="board"]').first();
+  if (mobile) await tabs.getByRole('button', { name: 'Board & actions' }).click();
+  await expect(board.getByText('Req. equity', { exact: true })).toBeVisible();
+  const before = await board.getByText('Req. equity', { exact: true }).locator('..').innerText();
+  if (mobile) await tabs.getByRole('button', { name: 'Setup' }).click();
+  await expect(setup.getByTestId('rake-impact')).toContainText('No rake');
+  await setup.locator('span:text-is("Rake cap") + input').fill('7');
+  await expect(setup.getByTestId('rake-impact')).toContainText('A rake cap alone does nothing');
+  await setup.locator('span:text-is("Rake %") + input').fill('10');
+  await setup.locator('span:text-is("Drop / hand") + input').fill('1');
+  await expect(setup.getByTestId('rake-impact')).toContainText('Rake 10% up to 7 + 1 drop');
+  await expect(setup.getByTestId('rake-impact')).toContainText('calls and limps ×');
+  if (mobile) await tabs.getByRole('button', { name: 'Board & actions' }).click();
+  const raked = board.getByText('Req. equity (after rake)');
+  await expect(raked).toBeVisible();
+  expect(await raked.locator('..').innerText()).not.toEqual(before);
+  await expect(board.getByText('Pot odds (after rake)')).toBeVisible();
+  // the chart recommendations mention it
+  if (mobile) await tabs.getByRole('button', { name: /^Matrix/ }).click();
+  await page.locator('[data-mpanel~="matrix"]').first().getByRole('button', { name: /Preflop charts/ }).click();
+  const m = page.getByTestId('preflop-charts');
+  await m.getByLabel('Chart seat').selectOption('BTN');
+  await m.getByLabel('Chart situation').selectOption('vsOpen');
+  await expect(m.getByTestId('advice-rake')).toContainText('Rake 10%');
+  await expect(m.getByTestId('chart-advice')).toContainText('Calling and limping ranges shrink');
+  expect(errors).toEqual([]);
+});

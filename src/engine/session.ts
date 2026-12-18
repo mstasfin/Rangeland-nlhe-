@@ -12,7 +12,7 @@ import { Weights, fullRange, multiply, possibleMask, effectiveWeights, clampWeig
 import { parseRange } from './parser';
 import {
   GameConfig, SeatSetup, GameState, initialState, applyAction, dealStreet, ActionType, legalActions,
-  ResolvedAction, effectiveStack, sprAtStreetStart, Street,
+  ResolvedAction, effectiveStack, sprAtStreetStart, Street, rakeImpact,
 } from './game';
 import { PlayerProfile, makeProfileFromTemplate, EstimateLevel } from './profiles';
 import { preflopSpot, chartActionOf, findChart, chartFactor, nodeActions, NODE_LABEL, type PreflopChart } from './preflopCharts';
@@ -287,7 +287,7 @@ export function replay(s: HandSession, opts: ReplayOptions): ReplayResult {
             const r = preflopActionFactor({
               tableSize: s.config.tableSize, position: ev.position, scenario, profile: profileFor(s, opts, ev.position),
               level: s.level, effStackBB: eff, facingSizeBB: before.currentBet / bb, callers,
-              rakePercent: s.config.rakePercent, current: effectiveWeights(ranges[ev.position], maskFor(s, before.board, ev.position)),
+              rakeFrac: rakeImpact(s.config).frac, current: effectiveWeights(ranges[ev.position], maskFor(s, before.board, ev.position)),
               straddled: s.config.straddle > 0,
             });
             factor = r.factor;

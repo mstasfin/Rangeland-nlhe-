@@ -20,6 +20,10 @@ export interface AdviceInput {
   /** profile of the player this seat is up against (the raiser / limper), if known */
   opp: PlayerProfile | null;
   effBB: number;
+  /** rake + drop as a share of a typical flop pot (rakeImpact(config).frac); 0 / undefined = no rake */
+  rakeFrac?: number;
+  /** description of the rake for the comments */
+  rakeText?: string;
 }
 
 const cls = (n: string) => CLASS_NAMES.indexOf(n);
@@ -109,6 +113,10 @@ export function preflopAdvice(inp: AdviceInput): Advice {
   const read = (cond: boolean, text: string) => { if (opp && cond) reads.push(text); };
   const reads: string[] = [];
   const who = { unopened: 'the players left to act', vsLimp: 'the limper', vsOpen: 'the opener', vsOpenCall: 'the opener', vs3bet: 'the 3-bettor', vs4bet: 'the 4-bettor', limpVsRaise: 'the raiser' }[node];
+  const rk = inp.rakeFrac && inp.rakeFrac > 0 ? inp.rakeFrac : 0;
+  const callR = Math.max(0.55, Math.min(1, 1 - 2 * rk)); // calls / limps / overlimps
+  const valR = 1 + rk; // with rake, prefer raising (3-bet / 4-bet) or folding over calling
+  if (rk > 0) comments.push(`${inp.rakeText || `Rake ≈ ${(rk * 100).toFixed(1)}% of a typical flop pot`}. Calling and limping ranges shrink ×${callR.toFixed(2)} and value raises widen ×${valR.toFixed(2)}: rake is paid only when a flop is seen, so it punishes passive entries most — prefer 3-bet or fold over flatting, and drop the weakest speculative calls.`);
   if (opp) comments.push(`Opponent profile: ${oppTxt} is treated as ${who}. Every attribute below shifts the widths: change them to see how the plan moves.`);
   else comments.push(`No opponent profile: baseline widths against ${who} (an average player).`);
   /** postflop habits matter for every hand that sees a flop: which calling hands are good against them */
@@ -128,7 +136,7 @@ export function preflopAdvice(inp: AdviceInput): Advice {
       const adj = clamp(1 + lateish * ((0.28 - vpip) * 0.8 + (0.1 - g('coldCall')) * 0.8 - (rel('threeBet') - 1) * 0.12 + foldPost * 0.3 - calling * 0.15), 0.7, 1.35);
       const rfi = (RFI_BASE[inp.tableSize]?.[position] ?? 0.2) * (short ? 0.9 : 1) * adj;
       add('raise', 'open raise', take(rfi));
-      if (position === 'SB') add('limp', 'complete (mixed strategy)', take(clamp(0.12 * (1 + (0.14 - pfr) * 3 + calling * 0.3), 0.04, 0.25), speculative));
+      if (position === 'SB') add('limp', 'complete (mixed strategy)', take(clamp(0.12 * (1 + (0.14 - pfr) * 3 + calling * 0.3) * callR, 0.02, 0.25), speculative));
       comments.push(`Raise-or-fold first in from ${position}: about ${pc(rfi)} of all hands at ${inp.tableSize}-handed (illustrative width${Math.abs(adj - 1) > 0.02 ? `, ${adj > 1 ? '+' : ''}${Math.round((adj - 1) * 100)}% for the profile` : ''}), taken from the top of your starting range.`);
       comments.push(position === 'SB' ? 'From the SB a limping range is reasonable against a passive BB; against an aggressive BB raise or fold.' : 'Open-limping is usually weaker than raising: you give the blinds a free look and cannot win the pot preflop. Keep a limp only as a deliberate exploit at very passive tables.');
       if (me === 'early') comments.push('Early position: many players still to act, so open tight and value-heavy; suited aces and suited broadways play better than offsuit hands.');
@@ -148,7 +156,7 @@ export function preflopAdvice(inp: AdviceInput): Advice {
       const iso = (position === 'BB' ? 0.12 : rfi * 0.7) * adj;
       add('raise', 'iso-raise (value + playable)', take(iso));
       if (position === 'BB') { add('check', 'check option', take(1)); comments.push('BB: raise your value hands and the hands that play well heads-up; check the rest — you are already in.'); }
-      else add('limp', 'overlimp (implied odds)', take(clamp(0.08 * (1 + calling * 0.5 + (vpip - pfr - 0.14) * 1.2 - trap * 0.2), 0.03, 0.16), speculative));
+      else add('limp', 'overlimp (implied odds)', take(clamp(0.08 * (1 + calling * 0.5 + (vpip - pfr - 0.14) * 1.2 - trap * 0.2) * callR, 0.02, 0.16), speculative));
       comments.push('Iso-raise bigger than an open (about 3 BB + 1 BB per limper) to play heads-up in position.');
       if (position !== 'BB') comments.push('Overlimp only hands that win big when they hit (small pairs, suited connectors, suited aces) and when the players behind are passive.');
       read(g('limp') >= 0.2, `Limps ${pc(g('limp'))} of hands: the limping range is weak and wide — iso-raise more hands for value.`);
@@ -169,6 +177,7 @@ export function preflopAdvice(inp: AdviceInput): Advice {
       bl *= clamp(openW ** 0.6 * (1 - calling * 1.2) * (1 + foldPost * 0.8) * (1 - commit * 0.6) * (1 - trap * 0.3), 0, 2);
       call *= clamp(openW ** 0.3 * (1 + bluffy * 0.4) * (1 + cbet * 0.6) * (1 - (rel('checkRaise') - 1) * 0.1) * (1 - trap * 0.2), 0.5, 1.6);
       if (squeeze) { val *= 0.9; bl *= 0.5; call *= 0.75; }
+      val *= valR; call *= callR;
       if (short) { call *= 0.5; comments.push(`Short stacks (${inp.effBB.toFixed(0)} BB): 3-bet/jam or fold; flatting loses value without implied odds.`); }
       if (deep) { call *= 1.2; comments.push(`Deep stacks (${inp.effBB.toFixed(0)} BB): pairs and suited connectors gain implied odds as calls; be careful with dominated offsuit hands.`); }
       if (inp.vs !== 'any') comments.push({
@@ -208,7 +217,8 @@ export function preflopAdvice(inp: AdviceInput): Advice {
       let val = 0.02, bl = 0.006, call = 0.05;
       val *= clamp(tbW ** 0.6 * (1 + commit * 0.4), 0.6, 2);
       bl *= clamp(tbW ** 0.6 * (1 - calling * 1.2) * (1 - commit * 0.8) * (1 - trap * 0.4), 0, 2.2);
-      call *= clamp(tbW ** 0.4 * (1 + bluffy * 0.4) * (1 + cbet * 0.4), 0.6, 1.7);
+      call *= clamp(tbW ** 0.4 * (1 + bluffy * 0.4) * (1 + cbet * 0.4), 0.6, 1.7) * Math.sqrt(callR); // 3-bet pots are bigger: the cap bites
+      val *= Math.sqrt(valR);
       if (short) { call *= 0.4; comments.push('Short stacks: 4-bet means all-in; call less.'); }
       add('raise', '4-bet for value', premium(val));
       add('raise', '4-bet bluff (ace blocker)', bluffs(bl));
@@ -226,7 +236,7 @@ export function preflopAdvice(inp: AdviceInput): Advice {
     case 'vs4bet': {
       let jam = 0.02, call = deep ? 0.012 : 0.006;
       jam *= clamp(Math.sqrt(tbW) * (1 + t('bluffing') * 0.5) * (1 + commit * 0.3) * (1 - trap * 0.3), 0.6, 2.2);
-      call *= clamp(Math.sqrt(tbW) * (1 + bluffy * 0.4), 0.5, 1.8);
+      call *= clamp(Math.sqrt(tbW) * (1 + bluffy * 0.4), 0.5, 1.8) * Math.sqrt(callR);
       add('raise', '5-bet / jam', premium(jam));
       add('call', 'call the 4-bet', take(call));
       comments.push('Facing a 4-bet, ranges are very narrow: stacks usually go in with KK+/AK; calling is mostly for deep stacks with hands that play post-flop.');
@@ -237,7 +247,7 @@ export function preflopAdvice(inp: AdviceInput): Advice {
     }
     case 'limpVsRaise': {
       add('raise', 'limp-reraise (trap)', premium(clamp(0.015 * Math.sqrt(openW) * (1 + commit * 0.4), 0.008, 0.035)));
-      add('call', 'limp-call (set-mine / suited)', take(clamp(0.08 * (1 + foldPost * 0.6 + bluffy * 0.3), 0.04, 0.14), speculative));
+      add('call', 'limp-call (set-mine / suited)', take(clamp(0.08 * (1 + foldPost * 0.6 + bluffy * 0.3) * callR, 0.03, 0.14), speculative));
       comments.push('Limp-reraise only with the very top (AA/KK) and only if you limped on purpose to trap an aggressive raiser; otherwise limp-call hands with implied odds and fold the rest.');
       read(openW >= 1.4, `PFR ${pc(pfr)}: they raise limpers a lot — the trap works best against them; widen limp-reraises to QQ/AK.`);
       read(openW <= 0.8, `PFR ${pc(pfr)}: their raise over a limp is strong — limp-reraise only AA/KK, limp-call sets and suited hands.`);
