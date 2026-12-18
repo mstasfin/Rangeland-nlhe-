@@ -312,3 +312,9 @@ tr.tot td { font-weight: 700; border-top: 2px solid var(--border); }
 .pfc-delta.down { color: var(--pf-raise); background: color-mix(in oklab, var(--pf-raise) 14%, transparent); }
 .pfc-adv-hands { word-break: break-word; }
 .pfc-overview .cur { outline: 1px solid var(--accent2); border-radius: 3px; padding: 0 2px; }
+
+.pqs { border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; display: flex; flex-direction: column; gap: 5px; }
+.pqs .row { gap: 4px; flex-wrap: wrap; align-items: center; }
+.pqs .chip { border-radius: 999px; }
+.pqs .chip.seat { border-color: var(--accent2); font-weight: 600; }
+.pqs button.link, .prof-bar button.link { background: none; border: 0; color: var(--text); text-decoration: underline; cursor: pointer; }

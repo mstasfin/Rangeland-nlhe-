@@ -15,6 +15,7 @@ import { DRILL_PARENTS } from '../../engine/drillBuckets';
 import { strengthAll, strengthMatches } from '../../engine/strength';
 import { StrengthPanel } from './StrengthPanel';
 import { PreflopChartEditor } from './PreflopChartEditor';
+import { ProfileQuickSelect } from './ProfileQuickSelect';
 import { preflopSpot, type ChartNode } from '../../engine/preflopCharts';
 import { evId, uid } from '../../engine/factory';
 import { Tip, pct } from '../common';
@@ -190,6 +191,7 @@ export function MatrixPanel() {
               {app.presets.map((pr) => <option key={pr.id} value={pr.id}>{pr.name}</option>)}
             </select>
           </div>
+          <ProfileQuickSelect pos={ws.pos} tableSize={ws.session.config.tableSize} seatProfileId={ws.session.seats.find((x) => x.position === ws.pos)?.profileId} draft={draft!} brush={brush || 1} onApply={setD} />
           <div className="row">
             <input className="grow mono" value={draftText} onChange={(e) => { setDraftText(e.target.value); const r = tryParseRange(e.target.value); if (r.ok) setDraft(r.weights); }} placeholder="e.g. 22+,A2s+,KTs+,AJo+" aria-label="Range notation" />
           </div>

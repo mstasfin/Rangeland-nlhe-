@@ -68,6 +68,9 @@ Status as of version 0.1.0. "Verified" means the feature has a unit test, an end
 - **Responsive layout.** Three-column workspace on desktop, two columns at ≤1280px, tabbed single column at ≤860px.
 - **PWA.** Web manifest and a service worker (offline after the first load of the production build). *Manual:* installability was not tested on a real device.
 
+- **Opponent profiles screen** (verified by e2e test): “+ New opponent” (from the Unknown baseline) and “+ New custom profile from…” (any template) ask for a name; “Save as new opponent…” saves the profile's current numbers under a new name; “Delete” (your profiles, with confirmation) and “Reset template” (built-ins). Edits save automatically (“✓ Saved”) and apply at once everywhere the profile is used: hands whose seats use it, the preflop chart editor's opponent dropdown, and the range editor's quick select.
+- **Quick select by player profile** in the range editor (Edit {seat} range): one chip per profile, read live from the Opponent profiles screen, with the share of hands for this seat. Choose Plays (VPIP), Opens (PFR) or 3-bets, and Replace / Add / Keep only / Remove; then “Set as starting range”. Widths scale the profile's stat by how loose the seat is versus the table average, saturating so wide players never exceed 100% (1 − (1 − stat)^k); illustrative, not measured population data (verified by unit + e2e tests).
+
 ## Not implemented / known limitations
 
 - **No direct PioSOLVER control (UPI).** A browser cannot launch or talk to a local solver process. Only file and clipboard import is implemented. The desktop bridge design is in SOLVER_INTEGRATION.md.

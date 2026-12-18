@@ -735,3 +735,63 @@ test('preflop chart recommendations: pick and adjust the opponent profile', asyn
   await expect(opp.getByRole('button', { name: /Delete profile/ })).toHaveCount(0); // built-ins can't be deleted
   expect(errors).toEqual([]);
 });
+
+test('opponent profiles: create, save as new, delete; linked to the range quick select and the chart editor', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/');
+  const newProfile = async (button: RegExp, name: string) => {
+    await page.getByRole('button', { name: button }).click();
+    const d = page.getByRole('dialog', { name: 'New opponent profile' });
+    await d.locator('input').fill(name);
+    await d.getByRole('button', { name: 'OK' }).click();
+    await expect(page.getByLabel('Profile name')).toHaveValue(name);
+  };
+  await nav(page, 'Opponent profiles');
+  await newProfile(/^\+ New opponent$/, 'Villain A');
+  await page.getByLabel('VPIP base').fill('60');
+  await expect(page.getByTestId('profile-autosave')).toContainText('✓ Saved');
+  await newProfile(/Save as new opponent/, 'Villain B');
+  await expect(page.getByLabel('VPIP base')).toHaveValue('60');
+  // workspace: the range editor's quick select lists the profiles
+  await nav(page, 'Dashboard');
+  await page.getByRole('button', { name: /New hand/ }).first().click();
+  await page.locator('.modal').getByRole('button', { name: /^Create/ }).click();
+  const mtab = page.locator('.ws-mobile-tabs').getByRole('button', { name: /^Matrix/ });
+  const openEditor = async () => {
+    if (await mtab.isVisible()) await mtab.click();
+    await page.locator('[data-mpanel~="matrix"]').first().getByRole('button', { name: /^Edit BTN range/ }).click();
+    return page.getByTestId('profile-quick-select');
+  };
+  let qs = await openEditor();
+  const chipA = qs.getByRole('button', { name: /^Villain A/ });
+  const wideA = await chipA.innerText();
+  const count = page.locator('[data-mpanel~="matrix"]').first().getByText(/combos \(/);
+  await qs.getByRole('button', { name: /^Nit/ }).click();
+  const nitTxt = await count.innerText();
+  await chipA.click();
+  await expect(count).not.toHaveText(nitTxt);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  // edit the profile → the chip follows at once
+  await nav(page, 'Opponent profiles');
+  await page.getByRole('button', { name: /^Villain A/ }).click();
+  await page.getByLabel('VPIP base').fill('15');
+  await nav(page, 'Hand workspace');
+  qs = await openEditor();
+  await expect(qs.getByRole('button', { name: /^Villain A/ })).not.toHaveText(wideA);
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  // the chart editor's opponent dropdown has them too
+  await page.locator('[data-mpanel~="matrix"]').first().getByRole('button', { name: /Preflop charts/ }).click();
+  await expect(page.getByTestId('chart-opponent').getByLabel('Opponent profile')).toContainText('Villain B (yours)');
+  await page.locator('.modal').getByRole('button', { name: 'Close' }).click();
+  // delete → gone everywhere
+  await nav(page, 'Opponent profiles');
+  await page.getByRole('button', { name: /^Villain B/ }).click();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Delete profile' }).getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('button', { name: /^Villain B/ })).toHaveCount(0);
+  await nav(page, 'Hand workspace');
+  qs = await openEditor();
+  await expect(qs.getByRole('button', { name: /^Villain B/ })).toHaveCount(0);
+  await expect(qs.getByRole('button', { name: /^Villain A/ })).toBeVisible();
+  expect(errors).toEqual([]);
+});

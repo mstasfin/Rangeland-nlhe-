@@ -178,7 +178,7 @@ export function PreflopChartEditor({ onClose, initial }: { onClose: () => void; 
   // opponent for the recommendations: the raiser's own profile, or any profile picked here, tuned with what-if sliders
   const seatProfId = vsSeat?.profileId;
   const [oppSel, setOppSel] = useState('');
-  const baseId = oppSel || seatProfId || 'tmpl-unknown';
+  const baseId = (oppSel && app.profiles.some((p) => p.id === oppSel) ? oppSel : '') || (seatProfId && app.profiles.some((p) => p.id === seatProfId) ? seatProfId : '') || 'tmpl-unknown';
   const baseOpp = app.profiles.find((p) => p.id === baseId) ?? app.profiles[0] ?? null;
   const [oppEdit, setOppEdit] = useState<PlayerProfile | null>(null);
   useEffect(() => setOppEdit(null), [baseId]);
