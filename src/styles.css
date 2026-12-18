@@ -295,5 +295,20 @@ tr.tot td { font-weight: 700; border-top: 2px solid var(--border); }
 .pfc-picture tr.cur td { background: color-mix(in oklab, var(--accent2) 10%, transparent); }
 .pfc-picture .mono { word-break: break-word; }
 .pfc-picture button.link { background: none; border: 0; padding: 0; color: var(--text); text-decoration: underline; cursor: pointer; font-weight: 600; }
+.pfc-opp { border-bottom: 1px solid var(--border); padding-bottom: 8px; margin-bottom: 8px; }
+.pfc-opp .row { gap: 6px; align-items: center; flex-wrap: wrap; }
+.pfc-opp select { min-width: 240px; }
+.pfc-edited { color: var(--text); background: color-mix(in oklab, var(--accent2) 28%, transparent); border-radius: 4px; padding: 1px 6px; font-weight: 600; }
+.ot { display: grid; grid-template-columns: repeat(3, minmax(220px, 1fr)); gap: 4px 18px; margin-top: 6px; }
+@media (width <= 900px) { .ot { grid-template-columns: 1fr; } }
+.ot-h { font-size: 12px; font-weight: 600; margin: 2px 0 4px; }
+.ot-row { display: grid; grid-template-columns: 9.5em 1fr 3em auto; align-items: center; gap: 6px; font-size: 12.5px; padding: 1px 4px; border-radius: 4px; }
+.ot-row input { width: 100%; min-width: 60px; }
+.ot-row b { text-align: right; }
+.ot-row.changed { background: color-mix(in oklab, var(--accent2) 14%, transparent); }
+.ot-was { font-size: 11px; }
+.pfc-delta { font-family: var(--mono, monospace); font-size: 11px; margin-left: 4px; padding: 0 4px; border-radius: 3px; }
+.pfc-delta.up { color: var(--pf-call); background: color-mix(in oklab, var(--pf-call) 14%, transparent); }
+.pfc-delta.down { color: var(--pf-raise); background: color-mix(in oklab, var(--pf-raise) 14%, transparent); }
 .pfc-adv-hands { word-break: break-word; }
 .pfc-overview .cur { outline: 1px solid var(--accent2); border-radius: 3px; padding: 0 2px; }

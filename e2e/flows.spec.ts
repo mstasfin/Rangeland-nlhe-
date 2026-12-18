@@ -686,3 +686,44 @@ test('preflop charts: starting range shown and enforced, quick select, exact wei
   expect(marked.join(' ')).toMatch(/QQ|KK|AA|AKs/);
   expect(errors).toEqual([]);
 });
+
+test('preflop chart recommendations: pick and adjust the opponent profile', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/');
+  await nav(page, 'Dashboard');
+  await page.getByRole('button', { name: /New hand/ }).first().click();
+  await page.locator('.modal').getByRole('button', { name: /^Create/ }).click();
+  const mtab = page.locator('.ws-mobile-tabs').getByRole('button', { name: /^Matrix/ });
+  if (await mtab.isVisible()) await mtab.click();
+  await page.locator('[data-mpanel~="matrix"]').first().getByRole('button', { name: /Preflop charts/ }).click();
+  const m = page.getByTestId('preflop-charts');
+  await m.getByLabel('Chart seat').selectOption('BTN');
+  await m.getByLabel('Chart situation').selectOption('vsOpen');
+  await m.getByLabel('Chart opener').selectOption('CO');
+  const opp = m.getByTestId('chart-opponent');
+  const adv = m.getByTestId('chart-advice');
+  const value = adv.locator('table').first().locator('tbody tr').first();
+  await opp.getByLabel('Opponent profile').selectOption({ label: 'Nit' });
+  await expect(adv).toContainText('Opponent profile: Nit');
+  const nit = await value.innerText();
+  await opp.getByLabel('Opponent profile').selectOption({ label: 'Maniac' });
+  await expect(adv).toContainText('Opponent profile: Maniac');
+  await expect(value).not.toHaveText(nit);
+  await expect(value.locator('.pfc-delta.up')).toBeVisible(); // wider than against an average player
+  // the arrows step through the profiles
+  await opp.getByRole('button', { name: 'Next profile' }).click();
+  await expect(adv).not.toContainText('Opponent profile: Maniac');
+  // every attribute is adjustable; the advice follows
+  await opp.getByLabel('Opponent profile').selectOption({ label: 'Unknown' });
+  await expect(m.getByTestId('opponent-tuner').locator('input[type=range]')).toHaveCount(21);
+  await opp.getByLabel('Opponent Calling tendency').fill('0.95');
+  await expect(opp).toContainText('adjusted — not saved');
+  await expect(adv).toContainText('Calling tendency 95%');
+  await expect(m.getByTestId('chart-picture')).toContainText('(adjusted)');
+  await opp.getByRole('button', { name: 'Save as new profile…' }).click();
+  await page.getByRole('dialog', { name: 'Save opponent profile' }).getByRole('button', { name: 'OK' }).click();
+  await expect(opp.getByLabel('Opponent profile')).toContainText('Unknown (adjusted) (yours)');
+  await opp.getByRole('button', { name: 'Give CO this profile in the hand' }).click();
+  await expect(opp.getByLabel('Opponent profile').locator('option').first()).toContainText("CO's profile in this hand (Unknown (adjusted))");
+  expect(errors).toEqual([]);
+});

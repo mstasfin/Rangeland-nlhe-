@@ -1,4 +1,6 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { OpponentTuner } from './OpponentTuner';
+import type { PlayerProfile } from '../../engine/profiles';
 import { useApp } from '../../store/app';
 import { useWS } from './context';
 import { Modal, Tip } from '../common';
@@ -173,17 +175,47 @@ export function PreflopChartEditor({ onClose, initial }: { onClose: () => void; 
 
   // recommendation box
   const vsSeat = vs !== 'any' ? s.seats.find((x) => x.position === vs) : undefined;
-  const opp = vsSeat ? app.profiles.find((p) => p.id === vsSeat.profileId) ?? null : null;
+  // opponent for the recommendations: the raiser's own profile, or any profile picked here, tuned with what-if sliders
+  const seatProfId = vsSeat?.profileId;
+  const [oppSel, setOppSel] = useState('');
+  const baseId = oppSel || seatProfId || 'tmpl-unknown';
+  const baseOpp = app.profiles.find((p) => p.id === baseId) ?? app.profiles[0] ?? null;
+  const [oppEdit, setOppEdit] = useState<PlayerProfile | null>(null);
+  useEffect(() => setOppEdit(null), [baseId]);
+  const opp = oppEdit ?? baseOpp;
+  const cycleOpp = (d: number) => {
+    const ids = app.profiles.map((p) => p.id);
+    const i = ids.indexOf(baseId);
+    setOppSel(ids[(i + d + ids.length) % ids.length]);
+  };
+  const saveOpp = async () => {
+    if (!opp) return;
+    const name = await uiPrompt('Name for the new profile:', `${baseOpp?.name ?? 'Profile'} (adjusted)`, 'Save opponent profile');
+    if (!name) return;
+    const np: PlayerProfile = { ...opp, id: `user-${uid()}`, name, source: 'user', archetype: opp.archetype };
+    app.saveProfile(np);
+    setOppSel(np.id);
+    app.notify(`Saved profile "${name}"`);
+  };
+  const assignOpp = () => {
+    if (!vsSeat || !baseOpp) return;
+    app.updateSession((x) => { x.seats = x.seats.map((st) => (st.position === vs ? { ...st, profileId: baseOpp.id } : st)); return x; });
+    setOppSel('');
+    app.notify(`${vs} now uses the "${baseOpp.name}" profile in this hand`);
+  };
   const mySeat = s.seats.find((x) => x.position === pos);
   const effBB = mySeat ? Math.min(mySeat.stack, vsSeat?.stack ?? mySeat.stack) / s.config.bigBlind : 100;
   const advice = useMemo(() => preflopAdvice({ node, position: pos, positions, tableSize: s.config.tableSize, vs, start, opp, effBB }),
     [node, pos, vs, start, opp, effBB, s.config.tableSize]); // eslint-disable-line react-hooks/exhaustive-deps
   const picture = useMemo(() => nodes.map((n) => {
     const v = vsOptions(n, pos, positions).includes(vs) ? vs : 'any';
-    const vSeat = v !== 'any' ? s.seats.find((x) => x.position === v) : undefined;
-    const o = vSeat ? app.profiles.find((p) => p.id === vSeat.profileId) ?? null : null;
-    return { n, v, adv: preflopAdvice({ node: n, position: pos, positions, tableSize: s.config.tableSize, vs: v, start, opp: o, effBB }) };
-  }), [nodes.join(), pos, vs, start, effBB, s.config.tableSize, app.profiles]); // eslint-disable-line react-hooks/exhaustive-deps
+    const inp = { node: n, position: pos, positions, tableSize: s.config.tableSize, vs: v, start, effBB };
+    return { n, v, adv: preflopAdvice({ ...inp, opp }), avg: preflopAdvice({ ...inp, opp: null }) };
+  }), [nodes.join(), pos, vs, start, effBB, s.config.tableSize, opp]); // eslint-disable-line react-hooks/exhaustive-deps
+  const delta = (a: number, b: number | undefined) => {
+    const d = Math.round(a - (b ?? 0));
+    return d === 0 ? null : <span className={`pfc-delta ${d > 0 ? 'up' : 'down'}`} title="Change against an average (Unknown) opponent">{d > 0 ? `+${d}` : `−${-d}`}</span>;
+  };
   const useAdvice = async () => {
     if (live.some((k) => arrs[k]!.some((x) => x > 0)) && !(await uiConfirm(`Replace the current ${pos} chart (${NODE_LABEL[node]}, vs ${vs}) with the suggested one? You can undo this.`, { title: 'Use suggestion', ok: 'Replace' }))) return;
     const a = copy(arrs);
@@ -321,6 +353,26 @@ export function PreflopChartEditor({ onClose, initial }: { onClose: () => void; 
           </div>
         </div>
         <div className="pfc-advice" data-testid="chart-advice">
+          <div className="pfc-opp" data-testid="chart-opponent">
+            <div className="row">
+              <b>Opponent profile</b>
+              <button className="small" onClick={() => cycleOpp(-1)} aria-label="Previous profile" title="Previous profile">◀</button>
+              <select aria-label="Opponent profile" value={oppSel} onChange={(e) => setOppSel(e.target.value)}>
+                <option value="">{vsSeat ? `${vs}'s profile in this hand (${app.profiles.find((p) => p.id === seatProfId)?.name ?? '?'})` : 'Unknown (average player)'}</option>
+                {app.profiles.map((p) => <option key={p.id} value={p.id}>{p.name}{p.source === 'user' ? ' (yours)' : ''}</option>)}
+              </select>
+              <button className="small" onClick={() => cycleOpp(1)} aria-label="Next profile" title="Next profile">▶</button>
+              {oppEdit && <span className="small pfc-edited">adjusted — not saved</span>}
+              {oppEdit && <button className="small" onClick={() => setOppEdit(null)}>Reset to {baseOpp?.name}</button>}
+              {oppEdit && <button className="small" onClick={saveOpp}>Save as new profile…</button>}
+              {vsSeat && !oppEdit && baseOpp && baseOpp.id !== seatProfId && <button className="small" onClick={assignOpp}>Give {vs} this profile in the hand</button>}
+              <Tip text={`The profile is used for ${vs !== 'any' ? vs : 'the opponent'} in every situation below (the opener, 3-bettor, limper or raiser — or the players left to act when the pot is unopened). Move any slider: the recommendation and the whole picture update at once. +n / −n = combos added or removed compared with an average (Unknown) opponent. Changes here do not touch the saved profile until you save them.`} />
+            </div>
+            <details className="pfc-opp-attrs" open>
+              <summary className="small">All attributes of {opp?.name ?? 'the opponent'}{oppEdit ? ' (adjusted)' : ''} — drag to adjust</summary>
+              {opp && <OpponentTuner profile={opp} original={oppEdit ? baseOpp : null} onChange={(p) => setOppEdit(p)} />}
+            </details>
+          </div>
           <div className="row">
             <b>Recommendation — {advice.title}</b>
             <button className="small primary" onClick={useAdvice}>Use as this chart</button>
@@ -329,21 +381,21 @@ export function PreflopChartEditor({ onClose, initial }: { onClose: () => void; 
             <thead><tr><th>Action</th><th>Role</th><th style={{ textAlign: 'right' }}>Combos</th><th>Hands (from {pos}'s starting range)</th></tr></thead>
             <tbody>
               {advice.lines.map((l, i) => (
-                <tr key={i}><td><i className="sw" style={{ background: ACTION_COLOR[l.action] }} />{l.label}</td><td>{l.role}</td><td className="mono" style={{ textAlign: 'right' }}>{l.combos.toFixed(1)}</td><td className="mono pfc-adv-hands">{l.notation || '—'}</td></tr>
+                <tr key={i}><td><i className="sw" style={{ background: ACTION_COLOR[l.action] }} />{l.label}</td><td>{l.role}</td><td className="mono" style={{ textAlign: 'right' }}>{l.combos.toFixed(1)} {delta(l.combos, picture.find((x) => x.n === node)?.avg.lines.find((y) => y.role === l.role)?.combos)}</td><td className="mono pfc-adv-hands">{l.notation || '—'}</td></tr>
               ))}
             </tbody>
           </table>
           <ul className="small">{advice.comments.map((c, i) => <li key={i}>{c}</li>)}</ul>
-          <details data-testid="chart-picture">
-            <summary className="small"><b>Whole picture for {pos}</b> — the suggested plan in every situation, from the same starting range</summary>
+          <details data-testid="chart-picture" open>
+            <summary className="small"><b>Whole picture for {pos}</b> — the suggested plan in every situation against {opp?.name ?? 'an average player'}{oppEdit ? ' (adjusted)' : ''}, from the same starting range</summary>
             <table className="t small pfc-picture">
               <thead><tr><th>Situation</th><th>Suggested actions (hands)</th><th>Your chart</th></tr></thead>
               <tbody>
-                {picture.map(({ n, v, adv: a }) => (
+                {picture.map(({ n, v, adv: a, avg }) => (
                   <tr key={n} className={n === node ? 'cur' : ''}>
                     <td><button className="small link" onClick={() => setNode(n)}>{NODE_LABEL[n]}</button>{v !== 'any' && <span className="muted"> vs {v}</span>}</td>
                     <td>{a.lines.filter((l) => l.action !== 'fold').map((l, i) => (
-                      <div key={i}><i className="sw" style={{ background: ACTION_COLOR[l.action] }} /><b>{l.role}</b> <span className="muted">({l.combos.toFixed(0)})</span>: <span className="mono">{l.notation}</span></div>
+                      <div key={i}><i className="sw" style={{ background: ACTION_COLOR[l.action] }} /><b>{l.role}</b> <span className="muted">({l.combos.toFixed(0)})</span>{delta(l.combos, avg.lines.find((y) => y.role === l.role)?.combos)}: <span className="mono">{l.notation}</span></div>
                     ))}{!a.lines.some((l) => l.action !== 'fold') && <span className="muted">fold everything</span>}</td>
                     <td>{chartCount(pos, n) ? <b>✓ {chartCount(pos, n)}</b> : <span className="muted">—</span>}</td>
                   </tr>

@@ -26,3 +26,34 @@ describe('preflopAdvice', () => {
     }
   });
 });
+
+describe('preflopAdvice and the opponent profile', () => {
+  const start = new Float64Array(NUM_COMBOS).fill(1);
+  const profs = builtinProfiles();
+  const P = (id: string) => profs.find((p) => p.id === `tmpl-${id}`)!;
+  const combos = (opp: ReturnType<typeof P> | null, node: 'vsOpen' | 'vs3bet' | 'vsLimp' | 'unopened', role: RegExp) =>
+    preflopAdvice({ node, position: 'BTN', positions, tableSize: 9, vs: node === 'unopened' ? 'any' : 'CO', start, opp, effBB: 100 })
+      .lines.filter((l) => role.test(l.role)).reduce((t, l) => t + l.combos, 0);
+  it('3-bets wider against a wide opener than against a nit', () => {
+    expect(combos(P('maniac'), 'vsOpen', /3-bet for value/)).toBeGreaterThan(combos(P('nit'), 'vsOpen', /3-bet for value/));
+  });
+  it('drops 3-bet bluffs against a calling station', () => {
+    expect(combos(P('station'), 'vsOpen', /bluff/)).toBeLessThan(combos(null, 'vsOpen', /bluff/));
+  });
+  it('4-bets wider against a light 3-bettor', () => {
+    expect(combos(P('lag'), 'vs3bet', /4-bet for value/)).toBeGreaterThanOrEqual(combos(P('nit'), 'vs3bet', /4-bet for value/));
+  });
+  it('every attribute can change the advice (widths or comments)', () => {
+    const base = P('unknown');
+    const ref = preflopAdvice({ node: 'vsOpen', position: 'BTN', positions, tableSize: 9, vs: 'CO', start, opp: base, effBB: 100 });
+    const sig = (a: typeof ref) => a.lines.map((l) => l.combos.toFixed(1)).join() + a.comments.join();
+    for (const k of Object.keys(base.stats) as (keyof typeof base.stats)[]) {
+      const changed = sig(preflopAdvice({ node: k === 'squeeze' ? 'unopened' : 'vsOpen', position: 'BTN', positions, tableSize: 9, vs: k === 'squeeze' ? 'any' : 'CO', start, opp: { ...base, stats: { ...base.stats, [k]: { low: 0.9, base: 0.95, high: 1 } } }, effBB: 100 }));
+      expect(changed, k).not.toEqual(sig(k === 'squeeze' ? preflopAdvice({ node: 'unopened', position: 'BTN', positions, tableSize: 9, vs: 'any', start, opp: base, effBB: 100 }) : ref));
+    }
+    for (const k of Object.keys(base.tendencies) as (keyof typeof base.tendencies)[]) {
+      const hi = sig(preflopAdvice({ node: 'vsOpen', position: 'BTN', positions, tableSize: 9, vs: 'CO', start, opp: { ...base, tendencies: { ...base.tendencies, [k]: 0.95 } }, effBB: 100 }));
+      expect(hi, k).not.toEqual(sig(ref));
+    }
+  });
+});
