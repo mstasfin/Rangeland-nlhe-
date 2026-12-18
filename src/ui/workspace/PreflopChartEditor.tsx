@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { OpponentTuner } from './OpponentTuner';
-import type { PlayerProfile } from '../../engine/profiles';
+import { builtinProfiles, type PlayerProfile } from '../../engine/profiles';
 import { useApp } from '../../store/app';
 import { useWS } from './context';
 import { Modal, Tip } from '../common';
@@ -197,6 +197,24 @@ export function PreflopChartEditor({ onClose, initial }: { onClose: () => void; 
     setOppSel(np.id);
     app.notify(`Saved profile "${name}"`);
   };
+  const deleteOpp = async () => {
+    if (!baseOpp || baseOpp.id.startsWith('tmpl-')) return;
+    const seatsHere = s.seats.filter((x) => x.profileId === baseOpp.id).map((x) => x.position);
+    const ok = await uiConfirm(`Delete the profile "${baseOpp.name}"? This cannot be undone.${seatsHere.length ? `\n\n${seatsHere.join(', ')} use${seatsHere.length === 1 ? 's' : ''} it in this hand and will switch to Unknown.` : ''}\nOther saved hands that use it fall back to Unknown.`, { title: 'Delete profile', ok: 'Delete', danger: true });
+    if (!ok) return;
+    if (seatsHere.length) app.updateSession((x) => { x.seats = x.seats.map((st) => (st.profileId === baseOpp.id ? { ...st, profileId: 'tmpl-unknown' } : st)); return x; });
+    app.deleteProfile(baseOpp.id);
+    setOppSel('');
+    setOppEdit(null);
+    app.notify(`Deleted profile "${baseOpp.name}"`);
+  };
+  const resetTemplate = async () => {
+    if (!baseOpp || !baseOpp.id.startsWith('tmpl-')) return;
+    if (!(await uiConfirm(`Reset the built-in "${baseOpp.name}" profile to its original numbers?`, { title: 'Reset built-in profile', ok: 'Reset' }))) return;
+    app.deleteProfile(baseOpp.id);
+    setOppEdit(null);
+  };
+  const tmplChanged = !!baseOpp && baseOpp.id.startsWith('tmpl-') && JSON.stringify(baseOpp) !== JSON.stringify(builtinProfiles().find((p) => p.id === baseOpp.id));
   const assignOpp = () => {
     if (!vsSeat || !baseOpp) return;
     app.updateSession((x) => { x.seats = x.seats.map((st) => (st.position === vs ? { ...st, profileId: baseOpp.id } : st)); return x; });
@@ -362,6 +380,8 @@ export function PreflopChartEditor({ onClose, initial }: { onClose: () => void; 
                 {app.profiles.map((p) => <option key={p.id} value={p.id}>{p.name}{p.source === 'user' ? ' (yours)' : ''}</option>)}
               </select>
               <button className="small" onClick={() => cycleOpp(1)} aria-label="Next profile" title="Next profile">▶</button>
+              {baseOpp && !baseOpp.id.startsWith('tmpl-') && <button className="small danger" onClick={deleteOpp} title="Delete this profile (yours) from the list">🗑 Delete profile</button>}
+              {tmplChanged && <button className="small" onClick={resetTemplate} title="Built-in profiles can't be deleted; this restores the original numbers">Reset built-in</button>}
               {oppEdit && <span className="small pfc-edited">adjusted — not saved</span>}
               {oppEdit && <button className="small" onClick={() => setOppEdit(null)}>Reset to {baseOpp?.name}</button>}
               {oppEdit && <button className="small" onClick={saveOpp}>Save as new profile…</button>}

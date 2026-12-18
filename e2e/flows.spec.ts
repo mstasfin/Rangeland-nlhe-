@@ -725,5 +725,13 @@ test('preflop chart recommendations: pick and adjust the opponent profile', asyn
   await expect(opp.getByLabel('Opponent profile')).toContainText('Unknown (adjusted) (yours)');
   await opp.getByRole('button', { name: 'Give CO this profile in the hand' }).click();
   await expect(opp.getByLabel('Opponent profile').locator('option').first()).toContainText("CO's profile in this hand (Unknown (adjusted))");
+  // your own profiles can be deleted from the dropdown; seats using it fall back to Unknown
+  await opp.getByRole('button', { name: /Delete profile/ }).click();
+  const del = page.getByRole('dialog', { name: 'Delete profile' });
+  await expect(del).toContainText('CO uses it in this hand');
+  await del.getByRole('button', { name: 'Delete' }).click();
+  await expect(opp.getByLabel('Opponent profile')).not.toContainText('(yours)');
+  await expect(opp.getByLabel('Opponent profile').locator('option').first()).toContainText("CO's profile in this hand (Unknown)");
+  await expect(opp.getByRole('button', { name: /Delete profile/ })).toHaveCount(0); // built-ins can't be deleted
   expect(errors).toEqual([]);
 });
